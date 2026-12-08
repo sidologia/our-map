@@ -193,7 +193,8 @@
 
       <div class="field">
         <label>Select Photo</label>
-        <input type="file" id="photo-input" accept="image/*" />
+        <!-- No accept="image/*" so iOS Safari does NOT transcode HEIC to stripped JPEG -->
+        <input type="file" id="photo-input" />
       </div>
 
       <div class="status" id="status-msg"></div>
@@ -205,10 +206,10 @@
     </div>
   </div>
 
-  <!-- Libraries: Leaflet, Supabase, Full exifr -->
+  <!-- Libraries: Leaflet, Supabase, Full exifr with fallback -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
+  <script src="https://unpkg.com/exifr@7.1.3/dist/full.umd.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js';document.head.appendChild(s);"></script>
 
   <script>
     // 1. CONFIGURATION
@@ -256,7 +257,7 @@
       marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
     }
 
-    // 4. READ METADATA WHEN PHOTO IS SELECTED (exifr + Safari HEIC/JPEG support)
+    // 4. READ METADATA WHEN PHOTO IS SELECTED
     const photoInput = document.getElementById('photo-input');
     const statusMsg = document.getElementById('status-msg');
 
@@ -266,37 +267,51 @@
 
       detectedCoords = null;
       detectedDate = null;
-      statusMsg.textContent = 'Reading photo metadata...';
+      statusMsg.textContent = `Reading ${file.name} (${file.type || 'raw'})...`;
+
+      if (!window.exifr) {
+        statusMsg.textContent = 'Metadata library still loading—please pick the file again in 2 seconds.';
+        return;
+      }
 
       try {
-        // Step 1: Use exifr.gps(file) — handles Safari HEIC-to-JPEG transcoded files & multi-IFD offsets
-        if (window.exifr) {
-          const gps = await window.exifr.gps(file).catch(() => null);
-          if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
-            detectedCoords = { lat: gps.latitude, lng: gps.longitude };
-          }
+        // 1. Parse all metadata blocks (HEIC, TIFF, EXIF, GPS, XMP)
+        const fullMeta = await window.exifr.parse(file, true).catch(() => null);
+        const gpsDirect = await window.exifr.gps(file).catch(() => null);
 
-          // Also extract date taken
-          const exif = await window.exifr.parse(file, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
-          const rawDate = exif && (exif.DateTimeOriginal || exif.CreateDate);
-          if (rawDate) {
-            detectedDate = new Date(rawDate).toLocaleDateString('en-GB', {
-              day: 'numeric', month: 'short', year: 'numeric'
-            });
+        let lat = gpsDirect && gpsDirect.latitude;
+        let lng = gpsDirect && gpsDirect.longitude;
+
+        if ((typeof lat !== 'number' || isNaN(lat)) && fullMeta) {
+          lat = fullMeta.latitude ?? fullMeta.GPSLatitude;
+          lng = fullMeta.longitude ?? fullMeta.GPSLongitude;
+          if (Array.isArray(lat) && lat.length >= 3) {
+            lat = lat[0] + lat[1] / 60 + lat[2] / 3600;
+            if (fullMeta.GPSLatitudeRef === 'S') lat = -Math.abs(lat);
+          }
+          if (Array.isArray(lng) && lng.length >= 3) {
+            lng = lng[0] + lng[1] / 60 + lng[2] / 3600;
+            if (fullMeta.GPSLongitudeRef === 'W') lng = -Math.abs(lng);
           }
         }
 
-        // Step 2: Fallback date from file.lastModified
-        if (!detectedDate && file.lastModified) {
+        const rawDate = fullMeta && (fullMeta.DateTimeOriginal || fullMeta.CreateDate || fullMeta.ModifyDate);
+        if (rawDate) {
+          detectedDate = new Date(rawDate).toLocaleDateString('en-GB', {
+            day: 'numeric', month: 'short', year: 'numeric'
+          });
+        } else if (file.lastModified) {
           detectedDate = new Date(file.lastModified).toLocaleDateString('en-GB', {
             day: 'numeric', month: 'short', year: 'numeric'
           });
         }
 
-        if (detectedCoords) {
-          statusMsg.textContent = `GPS found! (${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lng.toFixed(5)})`;
+        if (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
+          detectedCoords = { lat, lng };
+          statusMsg.textContent = `GPS found! (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
         } else {
-          statusMsg.textContent = 'No GPS metadata found. Click "Upload to Map" then tap the map to place it.';
+          const foundKeys = fullMeta ? Object.keys(fullMeta).slice(0, 6).join(', ') : 'none';
+          statusMsg.textContent = `No GPS in "${file.name}" [Tags: ${foundKeys}]. Click "Upload to Map" then tap the map to place it.`;
         }
       } catch (err) {
         statusMsg.textContent = 'Metadata read error: ' + err.message;
