@@ -106,7 +106,7 @@
     // 1. GITHUB REPOSITORY CONFIGURATION
     const GITHUB_USERNAME = 'sidologia';
     const GITHUB_REPO = 'Our-Map';
-    const PHOTOS_FOLDER = 'photos'; // Folder inside repo where images are uploaded
+    const PHOTOS_FOLDER = 'photos';
     const BRANCH = 'main';
 
     // 2. INITIALIZE MAP CENTERED ON TANGIER
@@ -131,7 +131,7 @@
       try {
         const response = await fetch(apiUrl);
         if (!response.ok) {
-          throw new Error(`GitHub API ${response.status}: Check username, repo, or folder name`);
+          throw new Error(`GitHub API ${response.status}: Check repo or /${PHOTOS_FOLDER} folder`);
         }
 
         const files = await response.json();
@@ -147,27 +147,23 @@
         let pinnedCount = 0;
         const bounds = [];
 
-        // Fetch and parse EXIF GPS for each image concurrently
         await Promise.all(imageFiles.map(async (file) => {
           const imageUrl = file.download_url;
           try {
             const imgRes = await fetch(imageUrl);
             const buffer = await imgRes.arrayBuffer();
 
-            // Extract decimal GPS coordinates via exifr
             const gps = await window.exifr.gps(buffer);
             if (!gps || typeof gps.latitude !== 'number' || typeof gps.longitude !== 'number' || isNaN(gps.latitude)) {
               return;
             }
 
-            // Extract original capture date if present
             const exif = await window.exifr.parse(buffer, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
             const rawDate = exif && (exif.DateTimeOriginal || exif.CreateDate);
             const dateLabel = rawDate
               ? new Date(rawDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
               : '';
 
-            // Render pin on map
             const marker = L.marker([gps.latitude, gps.longitude], { icon: pinIcon }).addTo(map);
             const dateHtml = dateLabel ? `<div class="popup-date">${dateLabel}</div>` : '';
             marker.bindPopup(`<img src="${imageUrl}" class="popup-img" loading="lazy" />${dateHtml}`);
