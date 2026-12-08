@@ -18,10 +18,12 @@
   <style>
     :root {
       --bg: #0b0914;
-      --panel: rgba(18, 14, 32, 0.88);
+      --panel: rgba(18, 14, 32, 0.90);
       --purple: #8b5cf6;
       --blue: #3b82f6;
       --red: #ef4444;
+      --amber: #f59e0b;
+      --emerald: #10b981;
       --text: #f3f4f6;
       --muted: #9ca3af;
     }
@@ -31,29 +33,34 @@
 
     #map { height: 100vh; width: 100vw; z-index: 1; background: #0d0a1a; }
 
-    /* Dark-mode styling for keyless OpenStreetMap tiles */
     .dark-osm-tiles {
       filter: invert(100%) hue-rotate(195deg) brightness(92%) contrast(94%) saturate(85%);
     }
 
-    /* Status HUD */
+    /* Status & Controls HUD */
     .hud {
       position: fixed;
       top: 16px;
       left: 16px;
+      right: 16px;
       z-index: 1000;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       pointer-events: none;
     }
 
-    .badge {
+    .badge, .controls-bar {
       pointer-events: auto;
       background: var(--panel);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(139, 92, 246, 0.35);
-      padding: 10px 16px;
+      padding: 9px 15px;
       border-radius: 999px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
       display: flex;
       align-items: center;
       gap: 10px;
@@ -64,6 +71,92 @@
       height: 10px;
       border-radius: 50%;
       background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
+      flex-shrink: 0;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(139, 92, 246, 0.28);
+      border-color: rgba(139, 92, 246, 0.6);
+    }
+    .hud-btn.active {
+      background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .hud-btn.save-gh {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #a7f3d0;
+    }
+    .hud-btn.save-gh:hover {
+      background: rgba(16, 185, 129, 0.38);
+    }
+
+    /* Edit Mode Helper Banner */
+    .edit-banner {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fef3c7;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      max-width: 92vw;
+      text-align: center;
+    }
+    .edit-banner.visible { display: flex; }
+
+    /* Save Confirmation Toast */
+    .save-toast {
+      position: fixed;
+      top: 72px;
+      right: 16px;
+      z-index: 1100;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      color: #ecfdf5;
+      padding: 12px 16px;
+      border-radius: 16px;
+      font-size: 0.82rem;
+      line-height: 1.4;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+      max-width: 310px;
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .save-toast.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .save-toast-title {
+      font-weight: 700;
+      color: #6ee7b7;
+      margin-bottom: 2px;
     }
 
     /* Apple Photos-style Single Photo Pin */
@@ -83,6 +176,23 @@
       position: relative;
       transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
+    .apple-photo-pin.needs-gps {
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65), 0 0 0 2.5px var(--amber);
+    }
+    .edit-mode .apple-photo-pin {
+      cursor: grab;
+      animation: wigglePin 1.4s ease-in-out infinite;
+    }
+    .edit-mode .apple-photo-pin:active {
+      cursor: grabbing;
+      animation: none;
+      transform: scale(1.18);
+    }
+    @keyframes wigglePin {
+      0%, 100% { transform: rotate(-1.5deg); }
+      50% { transform: rotate(1.5deg); }
+    }
+
     .apple-photo-pin:hover {
       transform: scale(1.14) translateY(-4px);
       z-index: 999 !important;
@@ -104,6 +214,17 @@
       object-fit: cover;
       border-radius: 11px;
       display: block;
+    }
+    .no-gps-dot {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--amber);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
     }
 
     /* Apple Photos-style Stacked Cluster Pin */
@@ -190,11 +311,27 @@
       border-radius: 12px;
       display: block;
     }
-    .popup-date {
+    .popup-meta {
       font-size: 0.76rem;
       color: var(--muted);
       margin-top: 7px;
       text-align: center;
+      line-height: 1.4;
+    }
+    .popup-move-btn {
+      margin-top: 8px;
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(139, 92, 246, 0.25);
+      border: 1px solid rgba(139, 92, 246, 0.5);
+      color: #e9d5ff;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .popup-move-btn:hover {
+      background: rgba(139, 92, 246, 0.45);
     }
   </style>
 </head>
@@ -206,6 +343,24 @@
       <span style="font-weight: 600; font-size: 0.92rem;">Tangier Memories</span>
       <span id="status-text" style="color: var(--muted); font-size: 0.82rem;">Scanning repo...</span>
     </div>
+
+    <div class="controls-bar">
+      <button id="toggleEditBtn" type="button" class="hud-btn" onclick="toggleEditMode()">
+        📍 Edit Locations
+      </button>
+      <button id="saveGitHubBtn" type="button" class="hud-btn save-gh" style="display: none;" onclick="saveLocationsToGitHub()">
+        ☁️ Save to GitHub
+      </button>
+    </div>
+  </div>
+
+  <div id="saveToast" class="save-toast" role="status" aria-live="polite">
+    <div class="save-toast-title">✓ Saved to GitHub!</div>
+    <div>Your updated pins will appear for everyone after 30 seconds to a minute once GitHub Pages updates.</div>
+  </div>
+
+  <div id="editBanner" class="edit-banner">
+    <span>✨ <strong>Edit Mode:</strong> Zoom in to separate clusters, then drag any photo pin to its exact spot on the map.</span>
   </div>
 
   <div id="map"></div>
@@ -214,11 +369,12 @@
     const GITHUB_USERNAME = 'sidologia';
     const GITHUB_REPO = 'our-map';
     const PHOTOS_FOLDER = 'photos';
+    const LOCATIONS_FILE = 'locations.json';
     const BRANCH = 'main';
+    const LOCAL_STORAGE_KEY = 'our_map_manual_coords_v1';
 
     const map = L.map('map', { zoomControl: true }).setView([35.7855, -5.8215], 13);
 
-    // Keyless OpenStreetMap tiles (supports zoom up to level 19 with no API key)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       maxNativeZoom: 19,
@@ -226,7 +382,11 @@
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
-    // Apple Photos-style Marker Cluster Group
+    let isEditMode = false;
+    let savedLocationsMap = {};
+    let toastTimeoutId = null;
+    const allMarkers = [];
+
     const markerClusterGroup = L.markerClusterGroup({
       maxClusterRadius: 65,
       zoomToBoundsOnClick: true,
@@ -259,18 +419,176 @@
 
     const statusText = document.getElementById('status-text');
 
-    function createSinglePhotoIcon(imageSrc) {
+    function showSaveToast() {
+      const toast = document.getElementById('saveToast');
+      if (!toast) return;
+      toast.classList.add('visible');
+      if (toastTimeoutId) clearTimeout(toastTimeoutId);
+      toastTimeoutId = setTimeout(() => {
+        toast.classList.remove('visible');
+      }, 7000);
+    }
+
+    function loadLocalOverrides() {
+      try {
+        const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveLocalOverrides(mapObj) {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(mapObj));
+      } catch (e) {}
+    }
+
+    async function fetchRepoLocationsJson(isGitHubPages) {
+      try {
+        const url = isGitHubPages
+          ? `${LOCATIONS_FILE}?t=${Date.now()}`
+          : `https://raw.githubusercontent.com/${GITHUB_USERNAME}/${GITHUB_REPO}/${BRANCH}/${LOCATIONS_FILE}?t=${Date.now()}`;
+        const res = await fetch(url);
+        if (!res.ok) return {};
+        return await res.json();
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function createSinglePhotoIcon(imageSrc, hasLocation) {
       return L.divIcon({
         className: 'apple-single-wrapper',
         html: `
-          <div class="apple-photo-pin">
+          <div class="apple-photo-pin ${hasLocation ? '' : 'needs-gps'}">
             <img src="${imageSrc}" alt="Tangier memory" />
+            ${hasLocation ? '' : '<span class="no-gps-dot" title="No GPS tag — drag in Edit Mode"></span>'}
           </div>
         `,
         iconSize: [54, 60],
         iconAnchor: [27, 58],
         popupAnchor: [0, -54]
       });
+    }
+
+    function buildPopupContent(fileName, imageSrc, dateStr, lat, lng, sourceType) {
+      const coordsText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      const tagLabel =
+        sourceType === 'exif' ? '📍 Embedded GPS' :
+        sourceType === 'manual' ? '📌 Pinned manually' :
+        '⚠️ No GPS (central Tangier)';
+
+      return `
+        <img src="${imageSrc}" class="popup-img" loading="lazy" />
+        <div class="popup-meta">
+          ${dateStr ? `<div><strong>${dateStr}</strong></div>` : ''}
+          <div>${tagLabel}</div>
+          <div style="font-size: 0.7rem; opacity: 0.75;">${coordsText}</div>
+          <button type="button" class="popup-move-btn" onclick="enableEditForPin('${fileName.replace(/'/g, "\\'")}')">
+            Move this pin on map
+          </button>
+        </div>
+      `;
+    }
+
+    function toggleEditMode(forceState) {
+      isEditMode = typeof forceState === 'boolean' ? forceState : !isEditMode;
+
+      const btn = document.getElementById('toggleEditBtn');
+      const saveBtn = document.getElementById('saveGitHubBtn');
+      const banner = document.getElementById('editBanner');
+      const mapEl = document.getElementById('map');
+
+      if (isEditMode) {
+        btn.classList.add('active');
+        btn.textContent = '✓ Done Editing';
+        saveBtn.style.display = 'inline-block';
+        banner.classList.add('visible');
+        mapEl.classList.add('edit-mode');
+      } else {
+        btn.classList.remove('active');
+        btn.textContent = '📍 Edit Locations';
+        banner.classList.remove('visible');
+        mapEl.classList.remove('edit-mode');
+      }
+
+      allMarkers.forEach(({ marker }) => {
+        if (marker.dragging) {
+          if (isEditMode) marker.dragging.enable();
+          else marker.dragging.disable();
+        }
+      });
+    }
+
+    function enableEditForPin(fileName) {
+      map.closePopup();
+      if (!isEditMode) toggleEditMode(true);
+      const entry = allMarkers.find(m => m.fileName === fileName);
+      if (entry) {
+        map.setView(entry.marker.getLatLng(), Math.max(map.getZoom(), 17));
+      }
+    }
+
+    async function saveLocationsToGitHub() {
+      let token = sessionStorage.getItem('gh_pat_our_map') || '';
+      if (!token) {
+        token = window.prompt(
+          'Paste a GitHub Personal Access Token (with Contents: Read & Write permission on sidologia/our-map) to save locations.json for everyone:'
+        );
+        if (!token) return;
+        sessionStorage.setItem('gh_pat_our_map', token.trim());
+        token = token.trim();
+      }
+
+      const saveBtn = document.getElementById('saveGitHubBtn');
+      const prevText = '☁️ Save to GitHub';
+      saveBtn.textContent = 'Saving...';
+
+      const apiUrl = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents/${LOCATIONS_FILE}`;
+
+      try {
+        let sha = undefined;
+        const getRes = await fetch(`${apiUrl}?ref=${BRANCH}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (getRes.ok) {
+          const existing = await getRes.json();
+          sha = existing.sha;
+        }
+
+        const contentJson = JSON.stringify(savedLocationsMap, null, 2);
+        const base64Content = btoa(unescape(encodeURIComponent(contentJson)));
+
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: 'Update manual photo locations',
+            content: base64Content,
+            branch: BRANCH,
+            ...(sha ? { sha } : {})
+          })
+        });
+
+        if (!putRes.ok) {
+          const errData = await putRes.json().catch(() => ({}));
+          sessionStorage.removeItem('gh_pat_our_map');
+          throw new Error(errData.message || `HTTP ${putRes.status}`);
+        }
+
+        saveBtn.textContent = '✓ Saved to GitHub!';
+        showSaveToast();
+        setTimeout(() => {
+          saveBtn.textContent = prevText;
+        }, 4000);
+      } catch (err) {
+        alert(`Could not save to GitHub: ${err.message}`);
+        saveBtn.textContent = prevText;
+      }
     }
 
     function formatExifDate(dateVal) {
@@ -288,24 +606,23 @@
       let gps = null;
       let dateStr = '';
       try {
-        if (window.exifr) {
-          if (window.exifr.gps) {
-            gps = await window.exifr.gps(source).catch(() => null);
-          }
-          if (window.exifr.parse) {
-            const meta = await window.exifr.parse(source, {
-              gps: true,
-              heif: true,
-              exif: true,
-              xmp: true
-            }).catch(() => null);
+        const res = await fetch(source);
+        const buffer = await res.arrayBuffer();
 
-            if (meta) {
-              if ((!gps || !isFinite(gps.latitude)) && isFinite(meta.latitude) && isFinite(meta.longitude)) {
-                gps = { latitude: meta.latitude, longitude: meta.longitude };
-              }
-              dateStr = formatExifDate(meta.DateTimeOriginal || meta.CreateDate);
+        if (window.exifr) {
+          gps = await window.exifr.gps(buffer).catch(() => null);
+          const meta = await window.exifr.parse(buffer, {
+            gps: true,
+            heif: true,
+            exif: true,
+            xmp: true
+          }).catch(() => null);
+
+          if (meta) {
+            if ((!gps || !isFinite(gps.latitude)) && isFinite(meta.latitude) && isFinite(meta.longitude)) {
+              gps = { latitude: meta.latitude, longitude: meta.longitude };
             }
+            dateStr = formatExifDate(meta.DateTimeOriginal || meta.CreateDate);
           }
         }
       } catch (err) {
@@ -317,7 +634,6 @@
     async function resolveDisplaySrc(rawUrl, fileName) {
       if (!/\.hei[cf]$/i.test(fileName)) return rawUrl;
 
-      // Safari supports HEIC natively; Chrome/Edge/Firefox on Windows need client-side JPEG decoding
       const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
       if (isSafari) return rawUrl;
 
@@ -343,6 +659,14 @@
       const isGitHubPages = (window.location.hostname || '').endsWith('.github.io');
       const apiUrl = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents/${PHOTOS_FOLDER}?ref=${BRANCH}`;
 
+      const repoLocations = await fetchRepoLocationsJson(isGitHubPages);
+      const localLocations = loadLocalOverrides();
+      savedLocationsMap = { ...repoLocations, ...localLocations };
+
+      if (Object.keys(localLocations).length > 0) {
+        document.getElementById('saveGitHubBtn').style.display = 'inline-block';
+      }
+
       try {
         const response = await fetch(apiUrl);
         if (!response.ok) {
@@ -359,7 +683,7 @@
         }
 
         let pinnedCount = 0;
-        let gpsCount = 0;
+        let locatedCount = 0;
         const bounds = [];
 
         for (const file of imageFiles) {
@@ -368,30 +692,61 @@
           const relPath = `${PHOTOS_FOLDER}/${encodeURIComponent(file.name)}`;
           const rawUrl = isGitHubPages ? relPath : file.download_url;
 
-          // Read EXIF/HEIF metadata from the original file first, then decode HEIC for browser rendering
           const { gps, dateStr } = await extractPhotoMetadata(rawUrl);
           const displaySrc = await resolveDisplaySrc(rawUrl, file.name);
           const hasValidGps = gps && isFinite(gps.latitude) && isFinite(gps.longitude);
+          const manualOverride = savedLocationsMap[file.name];
 
-          if (hasValidGps) gpsCount++;
+          let lat, lng, sourceType;
+          if (manualOverride && isFinite(manualOverride.lat) && isFinite(manualOverride.lng)) {
+            lat = manualOverride.lat;
+            lng = manualOverride.lng;
+            sourceType = 'manual';
+            locatedCount++;
+          } else if (hasValidGps) {
+            lat = gps.latitude;
+            lng = gps.longitude;
+            sourceType = 'exif';
+            locatedCount++;
+          } else {
+            lat = 35.7855 + (Math.random() - 0.5) * 0.014;
+            lng = -5.8185 + (Math.random() - 0.5) * 0.014;
+            sourceType = 'fallback';
+          }
 
-          const lat = hasValidGps ? gps.latitude : 35.7855 + (Math.random() - 0.5) * 0.014;
-          const lng = hasValidGps ? gps.longitude : -5.8185 + (Math.random() - 0.5) * 0.014;
+          const hasKnownLocation = sourceType !== 'fallback';
 
           const marker = L.marker([lat, lng], {
-            icon: createSinglePhotoIcon(displaySrc),
-            photoSrc: displaySrc
+            icon: createSinglePhotoIcon(displaySrc, hasKnownLocation),
+            photoSrc: displaySrc,
+            draggable: isEditMode
           });
 
-          const label = dateStr || (hasValidGps ? 'Tangier' : 'Tangier (No GPS tag)');
-          marker.bindPopup(`<img src="${displaySrc}" class="popup-img" loading="lazy" /><div class="popup-date">${label}</div>`);
+          marker.bindPopup(() => {
+            const pos = marker.getLatLng();
+            return buildPopupContent(file.name, displaySrc, dateStr, pos.lat, pos.lng, sourceType);
+          });
+
+          marker.on('dragend', () => {
+            const pos = marker.getLatLng();
+            sourceType = 'manual';
+            savedLocationsMap[file.name] = {
+              lat: Number(pos.lat.toFixed(6)),
+              lng: Number(pos.lng.toFixed(6))
+            };
+            saveLocalOverrides(savedLocationsMap);
+            marker.setIcon(createSinglePhotoIcon(displaySrc, true));
+            document.getElementById('saveGitHubBtn').style.display = 'inline-block';
+            markerClusterGroup.refreshClusters();
+          });
 
           markerClusterGroup.addLayer(marker);
+          allMarkers.push({ fileName: file.name, marker });
           bounds.push([lat, lng]);
           pinnedCount++;
         }
 
-        statusText.textContent = `(${pinnedCount} pinned • ${gpsCount} with GPS)`;
+        statusText.textContent = `(${pinnedCount} pinned • ${locatedCount} located)`;
         if (bounds.length > 0) {
           map.fitBounds(bounds, { padding: [55, 55], maxZoom: 16 });
         }
