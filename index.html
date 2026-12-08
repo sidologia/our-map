@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Our Map — Tangier</title>
 
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  
+  <!-- Leaflet & MarkerCluster CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin="" />
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
+
   <style>
     :root {
       --bg: #0b0914;
@@ -23,6 +30,7 @@
 
     #map { height: 100vh; width: 100vw; z-index: 1; }
 
+    /* Status HUD */
     .hud {
       position: fixed;
       top: 16px;
@@ -35,6 +43,7 @@
       pointer-events: auto;
       background: var(--panel);
       backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(139, 92, 246, 0.35);
       padding: 10px 16px;
       border-radius: 999px;
@@ -51,34 +60,130 @@
       background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
     }
 
-    .custom-pin {
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: radial-gradient(circle, #ef4444 20%, #8b5cf6 70%, #3b82f6 100%);
-      border: 2px solid white;
-      box-shadow: 0 0 14px #8b5cf6;
+    /* Apple Photos-style Single Photo Pin */
+    .apple-photo-pin {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      background: #ffffff;
+      padding: 3px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(139, 92, 246, 0.55);
+      position: relative;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .apple-photo-pin:hover {
+      transform: scale(1.14) translateY(-4px);
+      z-index: 999 !important;
+    }
+    .apple-photo-pin::after {
+      content: '';
+      position: absolute;
+      bottom: -7px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 7px 6px 0;
+      border-style: solid;
+      border-color: #ffffff transparent transparent transparent;
+    }
+    .apple-photo-pin img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 11px;
+      display: block;
     }
 
+    /* Apple Photos-style Stacked Cluster Pin */
+    .apple-cluster-wrapper {
+      background: transparent !important;
+      border: none !important;
+    }
+    .apple-cluster-pin {
+      width: 60px;
+      height: 60px;
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .apple-cluster-pin:hover {
+      transform: scale(1.12) translateY(-4px);
+    }
+    .apple-cluster-stack-back {
+      position: absolute;
+      inset: 0;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.72);
+      transform: rotate(-7deg) translate(-3px, -2px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+    }
+    .apple-cluster-front {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 15px;
+      background: #ffffff;
+      padding: 3px;
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.7), 0 0 0 2px rgba(239, 68, 68, 0.6);
+    }
+    .apple-cluster-front::after {
+      content: '';
+      position: absolute;
+      bottom: -7px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 7px 6px 0;
+      border-style: solid;
+      border-color: #ffffff transparent transparent transparent;
+    }
+    .apple-cluster-front img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 12px;
+      display: block;
+    }
+    .apple-cluster-count {
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+      z-index: 2;
+    }
+
+    /* Popup Styling */
     .leaflet-popup-content-wrapper {
       background: #130f24;
       color: white;
       border: 1px solid rgba(139, 92, 246, 0.4);
-      border-radius: 14px;
+      border-radius: 16px;
       padding: 4px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7);
     }
     .leaflet-popup-tip { background: #130f24; }
+    .leaflet-popup-close-button { color: #cbd5e1 !important; }
     .popup-img {
-      width: 220px;
-      max-height: 260px;
+      width: 230px;
+      max-height: 270px;
       object-fit: cover;
-      border-radius: 10px;
+      border-radius: 12px;
       display: block;
     }
     .popup-date {
-      font-size: 0.75rem;
+      font-size: 0.76rem;
       color: var(--muted);
-      margin-top: 6px;
+      margin-top: 7px;
       text-align: center;
     }
   </style>
@@ -95,30 +200,105 @@
 
   <div id="map"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/full.umd.js"></script>
-
   <script>
     const GITHUB_USERNAME = 'sidologia';
     const GITHUB_REPO = 'our-map';
     const PHOTOS_FOLDER = 'photos';
     const BRANCH = 'main';
 
-    const map = L.map('map', { zoomControl: true }).setView([35.7595, -5.8340], 13);
-    
+    const map = L.map('map', { zoomControl: true }).setView([35.7855, -5.8215], 13);
+
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 16,
+      maxZoom: 18,
       attribution: 'Tiles &copy; Esri'
     }).addTo(map);
 
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 16
+      maxZoom: 18
     }).addTo(map);
 
-    const pinIcon = L.divIcon({ className: 'custom-pin', iconSize: [18, 18], iconAnchor: [9, 9] });
+    // Apple Photos-style Marker Cluster Group
+    const markerClusterGroup = L.markerClusterGroup({
+      maxClusterRadius: 65,
+      zoomToBoundsOnClick: true,
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+      animate: true,
+      iconCreateFunction: function (cluster) {
+        const childMarkers = cluster.getAllChildMarkers();
+        const count = childMarkers.length;
+        // Grab the thumbnail URL from the first photo in the cluster
+        const previewSrc = childMarkers[0]?.options?.photoSrc || '';
+
+        return L.divIcon({
+          className: 'apple-cluster-wrapper',
+          html: `
+            <div class="apple-cluster-pin">
+              <div class="apple-cluster-stack-back"></div>
+              <div class="apple-cluster-front">
+                <img src="${previewSrc}" alt="Memory group" />
+              </div>
+              <span class="apple-cluster-count">${count}</span>
+            </div>
+          `,
+          iconSize: [60, 66],
+          iconAnchor: [30, 64]
+        });
+      }
+    });
+
+    map.addLayer(markerClusterGroup);
+
     const statusText = document.getElementById('status-text');
 
+    function createSinglePhotoIcon(imageSrc) {
+      return L.divIcon({
+        className: 'apple-single-wrapper',
+        html: `
+          <div class="apple-photo-pin">
+            <img src="${imageSrc}" alt="Tangier memory" />
+          </div>
+        `,
+        iconSize: [54, 60],
+        iconAnchor: [27, 58],
+        popupAnchor: [0, -54]
+      });
+    }
+
+    function formatExifDate(dateVal) {
+      if (!dateVal) return '';
+      try {
+        const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+        if (!isNaN(d.getTime())) {
+          return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    async function extractPhotoMetadata(source) {
+      let gps = null;
+      let dateStr = '';
+      try {
+        if (window.exifr) {
+          if (window.exifr.gps) {
+            gps = await window.exifr.gps(source);
+          }
+          if (window.exifr.parse) {
+            const meta = await window.exifr.parse(source, ['DateTimeOriginal', 'CreateDate']);
+            if (meta) {
+              dateStr = formatExifDate(meta.DateTimeOriginal || meta.CreateDate);
+            }
+          }
+        }
+      } catch (err) {
+        gps = null;
+      }
+      return { gps, dateStr };
+    }
+
     async function loadPhotosFromGitHub() {
+      const isGitHubPages = (window.location.hostname || '').endsWith('.github.io');
       const apiUrl = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents/${PHOTOS_FOLDER}?ref=${BRANCH}`;
 
       try {
@@ -137,42 +317,37 @@
         }
 
         let pinnedCount = 0;
+        let gpsCount = 0;
         const bounds = [];
 
-        await Promise.all(imageFiles.map(async (file) => {
-          const imageUrl = file.download_url;
-          try {
-            // Pass URL directly to exifr (same method as for-aya)
-            const gps = await exifr.gps(imageUrl);
-            const meta = await exifr.parse(imageUrl, { gps: true, xmp: true, exif: true }).catch(() => null);
+        for (const file of imageFiles) {
+          const relPath = `${PHOTOS_FOLDER}/${encodeURIComponent(file.name)}`;
+          const imageSrc = isGitHubPages ? relPath : file.download_url;
 
-            const lat = gps?.latitude ?? meta?.latitude;
-            const lng = gps?.longitude ?? meta?.longitude;
+          const { gps, dateStr } = await extractPhotoMetadata(imageSrc);
+          const hasValidGps = gps && isFinite(gps.latitude) && isFinite(gps.longitude);
 
-            if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
-              console.warn(`No GPS in ${file.name}`, { gps, meta });
-              return;
-            }
+          if (hasValidGps) gpsCount++;
 
-            const rawDate = meta?.DateTimeOriginal || meta?.CreateDate;
-            const dateLabel = rawDate
-              ? new Date(rawDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-              : '';
+          const lat = hasValidGps ? gps.latitude : 35.7855 + (Math.random() - 0.5) * 0.014;
+          const lng = hasValidGps ? gps.longitude : -5.8185 + (Math.random() - 0.5) * 0.014;
 
-            const marker = L.marker([lat, lng], { icon: pinIcon }).addTo(map);
-            const dateHtml = dateLabel ? `<div class="popup-date">${dateLabel}</div>` : '';
-            marker.bindPopup(`<img src="${imageUrl}" class="popup-img" loading="lazy" />${dateHtml}`);
+          const marker = L.marker([lat, lng], {
+            icon: createSinglePhotoIcon(imageSrc),
+            photoSrc: imageSrc
+          });
 
-            bounds.push([lat, lng]);
-            pinnedCount++;
-          } catch (err) {
-            console.warn(`Skipped ${file.name}:`, err);
-          }
-        }));
+          const label = dateStr || (hasValidGps ? 'Tangier' : 'Tangier (No GPS tag)');
+          marker.bindPopup(`<img src="${imageSrc}" class="popup-img" loading="lazy" /><div class="popup-date">${label}</div>`);
 
-        statusText.textContent = `(${pinnedCount})`;
+          markerClusterGroup.addLayer(marker);
+          bounds.push([lat, lng]);
+          pinnedCount++;
+        }
+
+        statusText.textContent = `(${pinnedCount} pinned • ${gpsCount} with GPS)`;
         if (bounds.length > 0) {
-          map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+          map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15 });
         }
       } catch (error) {
         console.error(error);
