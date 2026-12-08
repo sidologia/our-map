@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Our Map — Tangier</title>
 
-  <!-- Leaflet Map CSS -->
+  <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <style>
@@ -24,16 +24,12 @@
 
     #map { height: 100vh; width: 100vw; z-index: 1; }
 
-    /* Top Header & Upload Trigger */
+    /* Status HUD */
     .hud {
       position: fixed;
       top: 16px;
       left: 16px;
-      right: 16px;
       z-index: 1000;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
       pointer-events: none;
     }
 
@@ -55,96 +51,6 @@
       height: 10px;
       border-radius: 50%;
       background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
-    }
-
-    .upload-btn {
-      pointer-events: auto;
-      background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
-      color: white;
-      border: none;
-      padding: 11px 20px;
-      border-radius: 999px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      cursor: pointer;
-      box-shadow: 0 4px 20px rgba(139, 92, 246, 0.45);
-      transition: transform 0.15s ease;
-    }
-    .upload-btn:hover { transform: scale(1.04); }
-    .upload-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-
-    /* Upload Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(6, 4, 15, 0.78);
-      backdrop-filter: blur(6px);
-      z-index: 2000;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-    .modal-backdrop.active { display: flex; }
-
-    .modal {
-      background: #130f24;
-      border: 1px solid rgba(139, 92, 246, 0.4);
-      border-radius: 20px;
-      width: 100%;
-      max-width: 420px;
-      padding: 24px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
-    }
-
-    .modal h2 {
-      font-size: 1.2rem;
-      margin-bottom: 14px;
-      background: linear-gradient(90deg, #f87171, #a78bfa, #60a5fa);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .field { margin-bottom: 14px; }
-    .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
-    .field input {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(255, 255, 255, 0.05);
-      color: white;
-      font-size: 0.9rem;
-    }
-
-    .tip-box {
-      background: rgba(139, 92, 246, 0.12);
-      border: 1px solid rgba(139, 92, 246, 0.25);
-      border-radius: 10px;
-      padding: 9px 12px;
-      font-size: 0.76rem;
-      color: #c4b5fd;
-      margin-bottom: 14px;
-      line-height: 1.4;
-    }
-
-    .status {
-      font-size: 0.82rem;
-      color: #a78bfa;
-      margin-bottom: 12px;
-      min-height: 18px;
-      word-break: break-word;
-      line-height: 1.4;
-    }
-
-    .actions { display: flex; gap: 10px; justify-content: flex-end; }
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text);
-      border: none;
-      padding: 10px 16px;
-      border-radius: 10px;
-      cursor: pointer;
     }
 
     /* Custom Marker & Popup */
@@ -186,58 +92,25 @@
     <div class="badge">
       <span class="dot"></span>
       <span style="font-weight: 600; font-size: 0.92rem;">Tangier Memories</span>
-      <span id="photo-count" style="color: var(--muted); font-size: 0.82rem;">(0)</span>
+      <span id="status-text" style="color: var(--muted); font-size: 0.82rem;">Scanning repo...</span>
     </div>
-    <button class="upload-btn" id="open-modal">+ Add Photo</button>
   </div>
 
   <div id="map"></div>
 
-  <!-- Upload Modal -->
-  <div class="modal-backdrop" id="modal">
-    <div class="modal">
-      <h2>Add a Memory</h2>
-      
-      <div class="field">
-        <label>Passcode</label>
-        <input type="password" id="passcode" placeholder="Enter your shared code" />
-      </div>
-
-      <div class="field">
-        <label>Select Photo</label>
-        <input type="file" id="photo-input" />
-      </div>
-
-      <div class="tip-box">
-        <strong>iPhone GPS Tip:</strong> Safari strips GPS when picking from <em>Photo Library</em>. For automatic GPS pins, save the photo to <em>Files</em> first and pick via <strong>Choose File → Choose Files</strong>.
-      </div>
-
-      <div class="status" id="status-msg"></div>
-
-      <div class="actions">
-        <button class="btn-secondary" id="close-modal">Cancel</button>
-        <button class="upload-btn" id="submit-photo">Upload to Map</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Libraries: Leaflet, Supabase, exifr (for-aya parser), ExifReader, heic2any -->
+  <!-- Libraries: Leaflet & exifr -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exifreader@4.52.0/dist/exif-reader.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 
   <script>
-    // 1. CONFIGURATION
-    const SUPABASE_URL = 'https://dbjsvhrnttrqdnmltpcb.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_MSVYU4vuAwEevMwJ2Cqctw_hYe7Ls4X';
-    const SHARED_PASSCODE = '2487';
-
-    const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // 1. GITHUB REPOSITORY CONFIGURATION
+    const GITHUB_USERNAME = 'sidologia';
+    const GITHUB_REPO = 'Our-Map';
+    const PHOTOS_FOLDER = 'photos'; // Folder inside repo where images are uploaded
+    const BRANCH = 'main';
 
     // 2. INITIALIZE MAP CENTERED ON TANGIER
-    const map = L.map('map', { zoomControl: false }).setView([35.7595, -5.8340], 13);
+    const map = L.map('map', { zoomControl: true }).setView([35.7595, -5.8340], 13);
     
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 16,
@@ -249,235 +122,75 @@
     }).addTo(map);
 
     const pinIcon = L.divIcon({ className: 'custom-pin', iconSize: [18, 18], iconAnchor: [9, 9] });
+    const statusText = document.getElementById('status-text');
 
-    // State
-    let detectedCoords = null;
-    let detectedDate = null;
-    let awaitingMapClick = false;
-    let pendingFile = null;
+    // 3. FETCH FOLDER CONTENTS FROM GITHUB API & EXTRACT EXIF GPS
+    async function loadPhotosFromGitHub() {
+      const apiUrl = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents/${PHOTOS_FOLDER}?ref=${BRANCH}`;
 
-    // 3. LOAD EXISTING PHOTOS FROM SUPABASE
-    async function loadMemories() {
-      const { data, error } = await db.from('photos').select('*').order('created_at', { ascending: true });
-      if (error) {
+      try {
+        const response = await fetch(apiUrl);
+        if (!response.ok) {
+          throw new Error(`GitHub API ${response.status}: Check username, repo, or folder name`);
+        }
+
+        const files = await response.json();
+        const imageExtensions = /\.(jpe?g|png|heic|heif|webp|tiff?)$/i;
+        const imageFiles = files.filter(item => item.type === 'file' && imageExtensions.test(item.name));
+
+        if (imageFiles.length === 0) {
+          statusText.textContent = `(0 photos in /${PHOTOS_FOLDER})`;
+          return;
+        }
+
+        statusText.textContent = `(0 / ${imageFiles.length})`;
+        let pinnedCount = 0;
+        const bounds = [];
+
+        // Fetch and parse EXIF GPS for each image concurrently
+        await Promise.all(imageFiles.map(async (file) => {
+          const imageUrl = file.download_url;
+          try {
+            const imgRes = await fetch(imageUrl);
+            const buffer = await imgRes.arrayBuffer();
+
+            // Extract decimal GPS coordinates via exifr
+            const gps = await window.exifr.gps(buffer);
+            if (!gps || typeof gps.latitude !== 'number' || typeof gps.longitude !== 'number' || isNaN(gps.latitude)) {
+              return;
+            }
+
+            // Extract original capture date if present
+            const exif = await window.exifr.parse(buffer, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
+            const rawDate = exif && (exif.DateTimeOriginal || exif.CreateDate);
+            const dateLabel = rawDate
+              ? new Date(rawDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+              : '';
+
+            // Render pin on map
+            const marker = L.marker([gps.latitude, gps.longitude], { icon: pinIcon }).addTo(map);
+            const dateHtml = dateLabel ? `<div class="popup-date">${dateLabel}</div>` : '';
+            marker.bindPopup(`<img src="${imageUrl}" class="popup-img" loading="lazy" />${dateHtml}`);
+
+            bounds.push([gps.latitude, gps.longitude]);
+            pinnedCount++;
+            statusText.textContent = `(${pinnedCount})`;
+          } catch (err) {
+            console.warn(`Skipped ${file.name}:`, err);
+          }
+        }));
+
+        statusText.textContent = `(${pinnedCount})`;
+        if (bounds.length > 0) {
+          map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+        }
+      } catch (error) {
         console.error(error);
-        return;
-      }
-
-      document.getElementById('photo-count').textContent = `(${data.length})`;
-      data.forEach(photo => addPinToMap(photo));
-    }
-
-    function addPinToMap(photo) {
-      const marker = L.marker([photo.lat, photo.lng], { icon: pinIcon }).addTo(map);
-      const dateLabel = photo.taken_at ? `<div class="popup-date">${photo.taken_at}</div>` : '';
-      marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
-    }
-
-    // 4. FOR-AYA METADATA PIPELINE (exifr.gps + exifr.parse + ExifReader fallback)
-    function dmsToDecimal(val, ref) {
-      if (typeof val === 'number' && !isNaN(val)) {
-        return (ref === 'S' || ref === 'W') ? -Math.abs(val) : val;
-      }
-      if (Array.isArray(val) && val.length >= 3) {
-        let dec = Number(val[0]) + Number(val[1]) / 60 + Number(val[2]) / 3600;
-        if (ref === 'S' || ref === 'W') dec = -Math.abs(dec);
-        return isNaN(dec) ? null : dec;
-      }
-      return null;
-    }
-
-    async function extractForAyaMetadata(file) {
-      let lat = null;
-      let lng = null;
-      let dateStr = null;
-
-      // Step A: Exact for-aya exifr.gps() & exifr.parse()
-      if (window.exifr) {
-        try {
-          const gps = await window.exifr.gps(file);
-          if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
-            lat = gps.latitude;
-            lng = gps.longitude;
-          }
-        } catch (_) {}
-
-        try {
-          const exif = await window.exifr.parse(file, true);
-          if (exif) {
-            if (lat === null || lng === null) {
-              lat = dmsToDecimal(exif.latitude ?? exif.GPSLatitude, exif.GPSLatitudeRef);
-              lng = dmsToDecimal(exif.longitude ?? exif.GPSLongitude, exif.GPSLongitudeRef);
-            }
-            const rawDate = exif.DateTimeOriginal || exif.CreateDate || exif.ModifyDate;
-            if (rawDate) {
-              dateStr = new Date(rawDate).toLocaleDateString('en-GB', {
-                day: 'numeric', month: 'short', year: 'numeric'
-              });
-            }
-          }
-        } catch (_) {}
-      }
-
-      // Step B: ExifReader fallback (for iPhone HEIC iloc boxes)
-      if ((lat === null || lng === null) && window.ExifReader) {
-        try {
-          const tags = await window.ExifReader.load(file, { expanded: true });
-          if (tags && tags.gps && typeof tags.gps.Latitude === 'number' && typeof tags.gps.Longitude === 'number') {
-            lat = tags.gps.Latitude;
-            lng = tags.gps.Longitude;
-          }
-          if (!dateStr && tags && tags.exif) {
-            const dt = tags.exif.DateTimeOriginal || tags.exif.CreateDate;
-            if (dt && dt.description) {
-              const parsed = new Date(dt.description.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3'));
-              if (!isNaN(parsed)) {
-                dateStr = parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (!dateStr && file.lastModified) {
-        dateStr = new Date(file.lastModified).toLocaleDateString('en-GB', {
-          day: 'numeric', month: 'short', year: 'numeric'
-        });
-      }
-
-      if (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
-        return { lat, lng, dateStr };
-      }
-      return { lat: null, lng: null, dateStr };
-    }
-
-    // 5. READ METADATA WHEN PHOTO IS SELECTED
-    const photoInput = document.getElementById('photo-input');
-    const statusMsg = document.getElementById('status-msg');
-
-    photoInput.addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      detectedCoords = null;
-      detectedDate = null;
-      statusMsg.textContent = `Reading ${file.name}...`;
-
-      try {
-        const meta = await extractForAyaMetadata(file);
-        detectedDate = meta.dateStr;
-
-        if (meta.lat !== null && meta.lng !== null) {
-          detectedCoords = { lat: meta.lat, lng: meta.lng };
-          statusMsg.textContent = `GPS found! (${meta.lat.toFixed(5)}, ${meta.lng.toFixed(5)})`;
-        } else {
-          statusMsg.textContent = 'iOS stripped GPS from Photo Library picker. Tap "Upload to Map" to place the pin manually, or pick the original from Files.';
-        }
-      } catch (err) {
-        statusMsg.textContent = 'Metadata error: ' + err.message;
-      }
-    });
-
-    // 6. HANDLE UPLOAD (Converts HEIC to JPEG so photos display on all devices)
-    document.getElementById('submit-photo').addEventListener('click', async () => {
-      const code = document.getElementById('passcode').value.trim();
-      const file = photoInput.files[0];
-
-      if (code !== SHARED_PASSCODE) {
-        statusMsg.textContent = 'Wrong passcode.';
-        return;
-      }
-      if (!file) {
-        statusMsg.textContent = 'Please select a photo first.';
-        return;
-      }
-
-      if (!detectedCoords) {
-        pendingFile = file;
-        awaitingMapClick = true;
-        document.getElementById('modal').classList.remove('active');
-        alert('Tap anywhere on the map where this picture was taken!');
-        return;
-      }
-
-      await uploadToSupabase(file, detectedCoords.lat, detectedCoords.lng, detectedDate);
-    });
-
-    map.on('click', async (e) => {
-      if (!awaitingMapClick || !pendingFile) return;
-      awaitingMapClick = false;
-      const fileToUpload = pendingFile;
-      pendingFile = null;
-      await uploadToSupabase(fileToUpload, e.latlng.lat, e.latlng.lng, detectedDate);
-    });
-
-    async function uploadToSupabase(file, lat, lng, takenAt) {
-      const submitBtn = document.getElementById('submit-photo');
-      submitBtn.disabled = true;
-      document.getElementById('modal').classList.add('active');
-
-      try {
-        let uploadBlob = file;
-        let fileExt = (file.name.split('.').pop() || 'jpg').toLowerCase();
-
-        // Convert iPhone HEIC/HEIF to JPEG after GPS was extracted so Windows/Android can render it
-        if (fileExt === 'heic' || fileExt === 'heif' || file.type === 'image/heic' || file.type === 'image/heif') {
-          statusMsg.textContent = 'Converting iPhone HEIC photo for universal display...';
-          if (window.heic2any) {
-            const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.88 });
-            uploadBlob = Array.isArray(converted) ? converted[0] : converted;
-            fileExt = 'jpg';
-          }
-        }
-
-        statusMsg.textContent = 'Uploading photo...';
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-
-        const { error: uploadError } = await db.storage.from('memories').upload(fileName, uploadBlob, {
-          contentType: fileExt === 'jpg' ? 'image/jpeg' : file.type
-        });
-        if (uploadError) {
-          statusMsg.textContent = 'Upload failed: ' + uploadError.message;
-          return;
-        }
-
-        const { data: urlData } = db.storage.from('memories').getPublicUrl(fileName);
-
-        const newRecord = {
-          image_url: urlData.publicUrl,
-          lat: lat,
-          lng: lng,
-          taken_at: takenAt || new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-        };
-
-        const { error: dbError } = await db.from('photos').insert([newRecord]);
-        if (dbError) {
-          statusMsg.textContent = 'Database error: ' + dbError.message;
-          return;
-        }
-
-        addPinToMap(newRecord);
-        map.flyTo([lat, lng], 15);
-        document.getElementById('modal').classList.remove('active');
-        photoInput.value = '';
-        statusMsg.textContent = '';
-        loadMemories();
-      } catch (err) {
-        statusMsg.textContent = 'Error: ' + err.message;
-      } finally {
-        submitBtn.disabled = false;
+        statusText.textContent = error.message;
       }
     }
 
-    // Modal controls
-    document.getElementById('open-modal').addEventListener('click', () => {
-      document.getElementById('modal').classList.add('active');
-    });
-    document.getElementById('close-modal').addEventListener('click', () => {
-      document.getElementById('modal').classList.remove('active');
-    });
-
-    loadMemories();
+    loadPhotosFromGitHub();
   </script>
 </body>
 </html>
