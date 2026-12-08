@@ -192,7 +192,7 @@
       </div>
 
       <div class="field">
-        <label>Select Photo (Original file preserves GPS)</label>
+        <label>Select Photo</label>
         <input type="file" id="photo-input" accept="image/*" />
       </div>
 
@@ -205,9 +205,10 @@
     </div>
   </div>
 
-  <!-- Libraries: Leaflet & Supabase -->
+  <!-- Libraries: Leaflet, Supabase, Full exifr -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
 
   <script>
     // 1. CONFIGURATION
@@ -255,155 +256,7 @@
       marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
     }
 
-    // 4. UNIVERSAL FULL-FILE METADATA PARSER (TIFF/EXIF + XMP + ISO-6709)
-    function parseTiffGps(view, tiffStart) {
-      if (tiffStart + 8 > view.byteLength) return null;
-      const endian = view.getUint16(tiffStart, false);
-      if (endian !== 0x4949 && endian !== 0x4D4D) return null;
-      const little = endian === 0x4949;
-
-      const readRational = (off, signed) => {
-        if (off + 8 > view.byteLength) return NaN;
-        const num = signed ? view.getInt32(off, little) : view.getUint32(off, little);
-        const den = signed ? view.getInt32(off + 4, little) : view.getUint32(off + 4, little);
-        return den === 0 ? 0 : num / den;
-      };
-
-      const readIfd = (ifdRelOffset) => {
-        const res = {};
-        const dirStart = tiffStart + ifdRelOffset;
-        if (dirStart + 2 > view.byteLength) return res;
-        const count = view.getUint16(dirStart, little);
-        if (count > 200) return res;
-
-        for (let i = 0; i < count; i++) {
-          const entry = dirStart + 2 + i * 12;
-          if (entry + 12 > view.byteLength) break;
-          const tag = view.getUint16(entry, little);
-          const type = view.getUint16(entry + 2, little);
-          const numValues = view.getUint32(entry + 4, little);
-          const valOffset = entry + 8;
-
-          if (tag === 0x8825) {
-            res.gpsPointer = view.getUint32(valOffset, little);
-          } else if (tag === 0x8769) {
-            res.exifPointer = view.getUint32(valOffset, little);
-          } else if (tag === 1 || tag === 3) {
-            // GPSLatitudeRef ('N'/'S') or GPSLongitudeRef ('E'/'W')
-            const ch = String.fromCharCode(view.getUint8(valOffset)).toUpperCase();
-            if (ch === 'N' || ch === 'S' || ch === 'E' || ch === 'W') res[tag] = ch;
-          } else if ((tag === 2 || tag === 4) && (type === 5 || type === 10) && numValues >= 3) {
-            // 3 RATIONAL or SRATIONAL values (Deg, Min, Sec)
-            const rOff = tiffStart + view.getUint32(valOffset, little);
-            const signed = type === 10;
-            const d = readRational(rOff, signed);
-            const m = readRational(rOff + 8, signed);
-            const s = readRational(rOff + 16, signed);
-            if (!isNaN(d) && !isNaN(m) && !isNaN(s)) {
-              res[tag] = Math.abs(d) + Math.abs(m) / 60 + Math.abs(s) / 3600;
-              if (d < 0) res[tag] = -res[tag];
-            }
-          } else if ((tag === 2 || tag === 4) && type === 12 && numValues >= 3) {
-            // DOUBLE (IEEE 754 64-bit)
-            const rOff = tiffStart + view.getUint32(valOffset, little);
-            if (rOff + 24 <= view.byteLength) {
-              const d = view.getFloat64(rOff, little);
-              const m = view.getFloat64(rOff + 8, little);
-              const s = view.getFloat64(rOff + 16, little);
-              res[tag] = Math.abs(d) + Math.abs(m) / 60 + Math.abs(s) / 3600;
-            }
-          } else if ((tag === 0x9003 || tag === 0x0132) && type === 2 && numValues >= 10) {
-            // DateTimeOriginal or DateTime ("YYYY:MM:DD HH:MM:SS")
-            const strOff = numValues <= 4 ? valOffset : tiffStart + view.getUint32(valOffset, little);
-            if (strOff + 10 <= view.byteLength) {
-              let s = '';
-              for (let c = 0; c < 10; c++) s += String.fromCharCode(view.getUint8(strOff + c));
-              res.dateStr = s.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
-            }
-          }
-        }
-        return res;
-      };
-
-      const firstIfd = view.getUint32(tiffStart + 4, little);
-      const ifd0 = readIfd(firstIfd);
-      let dateStr = ifd0.dateStr || null;
-
-      if (!dateStr && ifd0.exifPointer) {
-        const exifIfd = readIfd(ifd0.exifPointer);
-        if (exifIfd.dateStr) dateStr = exifIfd.dateStr;
-      }
-
-      if (ifd0.gpsPointer) {
-        const gps = readIfd(ifd0.gpsPointer);
-        if (typeof gps[2] === 'number' && typeof gps[4] === 'number' && !isNaN(gps[2]) && !isNaN(gps[4])) {
-          let lat = gps[2];
-          let lng = gps[4];
-          if (gps[1] === 'S') lat = -Math.abs(lat);
-          if (gps[3] === 'W') lng = -Math.abs(lng);
-          if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && (lat !== 0 || lng !== 0)) {
-            return { lat, lng, dateStr, source: 'EXIF GPS IFD' };
-          }
-        }
-      }
-      return { lat: null, lng: null, dateStr, hasExifHeader: true };
-    }
-
-    function extractAllMetadata(buffer) {
-      const view = new DataView(buffer);
-      const bytes = new Uint8Array(buffer);
-      let foundDate = null;
-      let sawExif = false;
-
-      // 1. Scan EVERY "Exif\0\0" header anywhere in the file (works for JPEG, HEIC, WebP, Motion Photos)
-      for (let i = 0; i < bytes.length - 14; i++) {
-        if (
-          bytes[i] === 0x45 && bytes[i + 1] === 0x78 &&
-          bytes[i + 2] === 0x69 && bytes[i + 3] === 0x66 &&
-          bytes[i + 4] === 0x00 && bytes[i + 5] === 0x00
-        ) {
-          const result = parseTiffGps(view, i + 6);
-          if (result) {
-            if (result.hasExifHeader) sawExif = true;
-            if (result.dateStr && !foundDate) foundDate = result.dateStr;
-            if (result.lat !== null && result.lng !== null) {
-              return { lat: result.lat, lng: result.lng, dateStr: result.dateStr || foundDate, source: result.source };
-            }
-          }
-        }
-      }
-
-      // 2. Scan ENTIRE file text for XMP GPS tags or ISO-6709 (+35.7595-005.8340/)
-      const decoder = new TextDecoder('latin1');
-      const fullText = decoder.decode(bytes);
-
-      // XMP DMS or Decimal format: exif:GPSLatitude="35,45.57N" or <exif:GPSLatitude>35,45,34.2N</exif:GPSLatitude>
-      const xmpLat = fullText.match(/GPSLatitude[=>"\s]+([+-]?\d+(?:\.\d+)?)(?:[,\s]+(\d+(?:\.\d+)?))?(?:[,\s]+(\d+(?:\.\d+)?))?\s*([NS])?/i);
-      const xmpLng = fullText.match(/GPSLongitude[=>"\s]+([+-]?\d+(?:\.\d+)?)(?:[,\s]+(\d+(?:\.\d+)?))?(?:[,\s]+(\d+(?:\.\d+)?))?\s*([EW])?/i);
-      if (xmpLat && xmpLng) {
-        let lat = parseFloat(xmpLat[1]) + (xmpLat[2] ? parseFloat(xmpLat[2]) / 60 : 0) + (xmpLat[3] ? parseFloat(xmpLat[3]) / 3600 : 0);
-        let lng = parseFloat(xmpLng[1]) + (xmpLng[2] ? parseFloat(xmpLng[2]) / 60 : 0) + (xmpLng[3] ? parseFloat(xmpLng[3]) / 3600 : 0);
-        if (xmpLat[4] && xmpLat[4].toUpperCase() === 'S') lat = -Math.abs(lat);
-        if (xmpLng[4] && xmpLng[4].toUpperCase() === 'W') lng = -Math.abs(lng);
-        if (!isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
-          return { lat, lng, dateStr: foundDate, source: 'XMP' };
-        }
-      }
-
-      // ISO-6709 string (e.g., +35.7595-005.8340/ embedded in Android/Samsung Motion Photos)
-      const isoMatch = fullText.match(/([+-]\d{1,2}\.\d{3,})([+-]\d{1,3}\.\d{3,})/);
-      if (isoMatch) {
-        const lat = parseFloat(isoMatch[1]);
-        const lng = parseFloat(isoMatch[2]);
-        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && (lat !== 0 || lng !== 0)) {
-          return { lat, lng, dateStr: foundDate, source: 'ISO-6709' };
-        }
-      }
-
-      return { lat: null, lng: null, dateStr: foundDate, sawExif };
-    }
-
-    // 5. READ METADATA WHEN PHOTO IS SELECTED
+    // 4. READ METADATA WHEN PHOTO IS SELECTED (exifr + Safari HEIC/JPEG support)
     const photoInput = document.getElementById('photo-input');
     const statusMsg = document.getElementById('status-msg');
 
@@ -413,37 +266,44 @@
 
       detectedCoords = null;
       detectedDate = null;
-      statusMsg.textContent = 'Scanning file bytes for GPS metadata...';
+      statusMsg.textContent = 'Reading photo metadata...';
 
       try {
-        const buffer = await file.arrayBuffer();
-        const meta = extractAllMetadata(buffer);
+        // Step 1: Use exifr.gps(file) — handles Safari HEIC-to-JPEG transcoded files & multi-IFD offsets
+        if (window.exifr) {
+          const gps = await window.exifr.gps(file).catch(() => null);
+          if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
+            detectedCoords = { lat: gps.latitude, lng: gps.longitude };
+          }
 
-        if (meta.dateStr) {
-          detectedDate = new Date(meta.dateStr).toLocaleDateString('en-GB', {
-            day: 'numeric', month: 'short', year: 'numeric'
-          });
-        } else if (file.lastModified) {
+          // Also extract date taken
+          const exif = await window.exifr.parse(file, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
+          const rawDate = exif && (exif.DateTimeOriginal || exif.CreateDate);
+          if (rawDate) {
+            detectedDate = new Date(rawDate).toLocaleDateString('en-GB', {
+              day: 'numeric', month: 'short', year: 'numeric'
+            });
+          }
+        }
+
+        // Step 2: Fallback date from file.lastModified
+        if (!detectedDate && file.lastModified) {
           detectedDate = new Date(file.lastModified).toLocaleDateString('en-GB', {
             day: 'numeric', month: 'short', year: 'numeric'
           });
         }
 
-        if (meta.lat !== null && meta.lng !== null) {
-          detectedCoords = { lat: meta.lat, lng: meta.lng };
-          statusMsg.textContent = `GPS found via ${meta.source}! (${meta.lat.toFixed(5)}, ${meta.lng.toFixed(5)})`;
+        if (detectedCoords) {
+          statusMsg.textContent = `GPS found! (${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lng.toFixed(5)})`;
         } else {
-          const headerInfo = meta.sawExif
-            ? 'EXIF header exists, but GPS tags were stripped from this copy.'
-            : 'No EXIF header in this file (likely compressed/re-saved copy).';
-          statusMsg.textContent = `${headerInfo} Click "Upload to Map" then tap the map to place it.`;
+          statusMsg.textContent = 'No GPS metadata found. Click "Upload to Map" then tap the map to place it.';
         }
       } catch (err) {
-        statusMsg.textContent = 'Read error: ' + err.message;
+        statusMsg.textContent = 'Metadata read error: ' + err.message;
       }
     });
 
-    // 6. HANDLE UPLOAD
+    // 5. HANDLE UPLOAD
     document.getElementById('submit-photo').addEventListener('click', async () => {
       const code = document.getElementById('passcode').value.trim();
       const file = photoInput.files[0];
