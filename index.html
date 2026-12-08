@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Our Map — Tangier</title>
 
-  <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <style>
@@ -24,7 +23,6 @@
 
     #map { height: 100vh; width: 100vw; z-index: 1; }
 
-    /* Status HUD */
     .hud {
       position: fixed;
       top: 16px;
@@ -53,7 +51,6 @@
       background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
     }
 
-    /* Custom Marker & Popup */
     .custom-pin {
       width: 18px;
       height: 18px;
@@ -98,18 +95,15 @@
 
   <div id="map"></div>
 
-  <!-- Libraries: Leaflet & exifr -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
 
   <script>
-    // 1. GITHUB REPOSITORY CONFIGURATION
     const GITHUB_USERNAME = 'sidologia';
-    const GITHUB_REPO = 'Our-Map';
+    const GITHUB_REPO = 'our-map';
     const PHOTOS_FOLDER = 'photos';
     const BRANCH = 'main';
 
-    // 2. INITIALIZE MAP CENTERED ON TANGIER
     const map = L.map('map', { zoomControl: true }).setView([35.7595, -5.8340], 13);
     
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
@@ -124,14 +118,20 @@
     const pinIcon = L.divIcon({ className: 'custom-pin', iconSize: [18, 18], iconAnchor: [9, 9] });
     const statusText = document.getElementById('status-text');
 
-    // 3. FETCH FOLDER CONTENTS FROM GITHUB API & EXTRACT EXIF GPS
+    function dmsToDecimal(dms, ref) {
+      if (!Array.isArray(dms) || dms.length < 3) return null;
+      let dec = dms[0] + dms[1] / 60 + dms[2] / 3600;
+      if (ref === 'S' || ref === 'W') dec = -dec;
+      return dec;
+    }
+
     async function loadPhotosFromGitHub() {
       const apiUrl = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents/${PHOTOS_FOLDER}?ref=${BRANCH}`;
 
       try {
         const response = await fetch(apiUrl);
         if (!response.ok) {
-          throw new Error(`GitHub API ${response.status}: Check repo or /${PHOTOS_FOLDER} folder`);
+          throw new Error(`GitHub API ${response.status}`);
         }
 
         const files = await response.json();
@@ -139,46 +139,57 @@
         const imageFiles = files.filter(item => item.type === 'file' && imageExtensions.test(item.name));
 
         if (imageFiles.length === 0) {
-          statusText.textContent = `(0 photos in /${PHOTOS_FOLDER})`;
+          statusText.textContent = `(0 files in /${PHOTOS_FOLDER})`;
           return;
         }
 
-        statusText.textContent = `(0 / ${imageFiles.length})`;
         let pinnedCount = 0;
+        let lastSkipReason = '';
         const bounds = [];
 
         await Promise.all(imageFiles.map(async (file) => {
-          const imageUrl = file.download_url;
+          const imageUrl = `https://raw.githubusercontent.com/${GITHUB_USERNAME}/${GITHUB_REPO}/${BRANCH}/${PHOTOS_FOLDER}/${encodeURIComponent(file.name)}`;
           try {
             const imgRes = await fetch(imageUrl);
-            const buffer = await imgRes.arrayBuffer();
-
-            const gps = await window.exifr.gps(buffer);
-            if (!gps || typeof gps.latitude !== 'number' || typeof gps.longitude !== 'number' || isNaN(gps.latitude)) {
+            if (!imgRes.ok) {
+              lastSkipReason = `HTTP ${imgRes.status} fetching image`;
               return;
             }
 
-            const exif = await window.exifr.parse(buffer, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
-            const rawDate = exif && (exif.DateTimeOriginal || exif.CreateDate);
+            const buffer = await imgRes.arrayBuffer();
+            const data = await window.exifr.parse(buffer, true);
+
+            let lat = data && typeof data.latitude === 'number' ? data.latitude : dmsToDecimal(data?.GPSLatitude, data?.GPSLatitudeRef);
+            let lng = data && typeof data.longitude === 'number' ? data.longitude : dmsToDecimal(data?.GPSLongitude, data?.GPSLongitudeRef);
+
+            if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
+              lastSkipReason = `No GPS tags in ${file.name}`;
+              console.warn(lastSkipReason, data);
+              return;
+            }
+
+            const rawDate = data && (data.DateTimeOriginal || data.CreateDate);
             const dateLabel = rawDate
               ? new Date(rawDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
               : '';
 
-            const marker = L.marker([gps.latitude, gps.longitude], { icon: pinIcon }).addTo(map);
+            const marker = L.marker([lat, lng], { icon: pinIcon }).addTo(map);
             const dateHtml = dateLabel ? `<div class="popup-date">${dateLabel}</div>` : '';
             marker.bindPopup(`<img src="${imageUrl}" class="popup-img" loading="lazy" />${dateHtml}`);
 
-            bounds.push([gps.latitude, gps.longitude]);
+            bounds.push([lat, lng]);
             pinnedCount++;
-            statusText.textContent = `(${pinnedCount})`;
           } catch (err) {
+            lastSkipReason = err.message;
             console.warn(`Skipped ${file.name}:`, err);
           }
         }));
 
-        statusText.textContent = `(${pinnedCount})`;
-        if (bounds.length > 0) {
+        if (pinnedCount > 0) {
+          statusText.textContent = `(${pinnedCount})`;
           map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+        } else {
+          statusText.textContent = `(0 / ${imageFiles.length} — ${lastSkipReason})`;
         }
       } catch (error) {
         console.error(error);
