@@ -117,6 +117,17 @@
       font-size: 0.9rem;
     }
 
+    .tip-box {
+      background: rgba(139, 92, 246, 0.12);
+      border: 1px solid rgba(139, 92, 246, 0.25);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.76rem;
+      color: #c4b5fd;
+      margin-bottom: 14px;
+      line-height: 1.4;
+    }
+
     .status {
       font-size: 0.82rem;
       color: #a78bfa;
@@ -194,8 +205,11 @@
 
       <div class="field">
         <label>Select Photo</label>
-        <!-- No accept="image/*" so iOS Safari passes raw HEIC without stripping GPS -->
         <input type="file" id="photo-input" />
+      </div>
+
+      <div class="tip-box">
+        <strong>iPhone GPS Tip:</strong> Safari strips GPS when picking from <em>Photo Library</em>. For automatic GPS pins, save the photo to <em>Files</em> first and pick via <strong>Choose File → Choose Files</strong>.
       </div>
 
       <div class="status" id="status-msg"></div>
@@ -207,9 +221,10 @@
     </div>
   </div>
 
-  <!-- Libraries: Leaflet, Supabase, ExifReader (iPhone HEIC/ISOBMFF support), heic2any -->
+  <!-- Libraries: Leaflet, Supabase, exifr (for-aya parser), ExifReader, heic2any -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/exifreader@4.52.0/dist/exif-reader.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 
@@ -259,67 +274,81 @@
       marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
     }
 
-    // 4. RAW TIFF HEADER SCANNER FALLBACK (Finds MM\0* or II*\0 inside HEIC mdat or JPEG APP1)
-    function scanRawTiffGps(buffer) {
-      const view = new DataView(buffer);
-      const bytes = new Uint8Array(buffer);
+    // 4. FOR-AYA METADATA PIPELINE (exifr.gps + exifr.parse + ExifReader fallback)
+    function dmsToDecimal(val, ref) {
+      if (typeof val === 'number' && !isNaN(val)) {
+        return (ref === 'S' || ref === 'W') ? -Math.abs(val) : val;
+      }
+      if (Array.isArray(val) && val.length >= 3) {
+        let dec = Number(val[0]) + Number(val[1]) / 60 + Number(val[2]) / 3600;
+        if (ref === 'S' || ref === 'W') dec = -Math.abs(dec);
+        return isNaN(dec) ? null : dec;
+      }
+      return null;
+    }
 
-      for (let tiffStart = 0; tiffStart < bytes.length - 16; tiffStart++) {
-        const isLE = bytes[tiffStart] === 0x49 && bytes[tiffStart + 1] === 0x49 && bytes[tiffStart + 2] === 0x2A && bytes[tiffStart + 3] === 0x00;
-        const isBE = bytes[tiffStart] === 0x4D && bytes[tiffStart + 1] === 0x4D && bytes[tiffStart + 2] === 0x00 && bytes[tiffStart + 3] === 0x2A;
-        if (!isLE && !isBE) continue;
+    async function extractForAyaMetadata(file) {
+      let lat = null;
+      let lng = null;
+      let dateStr = null;
 
-        const little = isLE;
-        const firstIfd = view.getUint32(tiffStart + 4, little);
-        if (firstIfd < 8 || tiffStart + firstIfd + 2 > view.byteLength) continue;
+      // Step A: Exact for-aya exifr.gps() & exifr.parse()
+      if (window.exifr) {
+        try {
+          const gps = await window.exifr.gps(file);
+          if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
+            lat = gps.latitude;
+            lng = gps.longitude;
+          }
+        } catch (_) {}
 
-        const readIfd = (relOff) => {
-          const out = {};
-          const dir = tiffStart + relOff;
-          if (dir + 2 > view.byteLength) return out;
-          const entries = view.getUint16(dir, little);
-          if (entries === 0 || entries > 150) return out;
+        try {
+          const exif = await window.exifr.parse(file, true);
+          if (exif) {
+            if (lat === null || lng === null) {
+              lat = dmsToDecimal(exif.latitude ?? exif.GPSLatitude, exif.GPSLatitudeRef);
+              lng = dmsToDecimal(exif.longitude ?? exif.GPSLongitude, exif.GPSLongitudeRef);
+            }
+            const rawDate = exif.DateTimeOriginal || exif.CreateDate || exif.ModifyDate;
+            if (rawDate) {
+              dateStr = new Date(rawDate).toLocaleDateString('en-GB', {
+                day: 'numeric', month: 'short', year: 'numeric'
+              });
+            }
+          }
+        } catch (_) {}
+      }
 
-          for (let i = 0; i < entries; i++) {
-            const e = dir + 2 + i * 12;
-            if (e + 12 > view.byteLength) break;
-            const tag = view.getUint16(e, little);
-            const type = view.getUint16(e + 2, little);
-            const count = view.getUint32(e + 4, little);
-            const valOff = e + 8;
-
-            if (tag === 0x8825) {
-              out.gpsPtr = view.getUint32(valOff, little);
-            } else if (tag === 1 || tag === 3) {
-              const ch = String.fromCharCode(view.getUint8(valOff)).toUpperCase();
-              if ('NSEW'.includes(ch)) out[tag] = ch;
-            } else if ((tag === 2 || tag === 4) && (type === 5 || type === 10) && count >= 3) {
-              const rOff = tiffStart + view.getUint32(valOff, little);
-              if (rOff + 24 <= view.byteLength) {
-                const signed = type === 10;
-                const d = (signed ? view.getInt32(rOff, little) : view.getUint32(rOff, little)) / (signed ? view.getInt32(rOff + 4, little) : view.getUint32(rOff + 4, little));
-                const m = (signed ? view.getInt32(rOff + 8, little) : view.getUint32(rOff + 8, little)) / (signed ? view.getInt32(rOff + 12, little) : view.getUint32(rOff + 12, little));
-                const s = (signed ? view.getInt32(rOff + 16, little) : view.getUint32(rOff + 16, little)) / (signed ? view.getInt32(rOff + 20, little) : view.getUint32(rOff + 20, little));
-                if (!isNaN(d) && !isNaN(m) && !isNaN(s)) out[tag] = Math.abs(d) + Math.abs(m) / 60 + Math.abs(s) / 3600;
+      // Step B: ExifReader fallback (for iPhone HEIC iloc boxes)
+      if ((lat === null || lng === null) && window.ExifReader) {
+        try {
+          const tags = await window.ExifReader.load(file, { expanded: true });
+          if (tags && tags.gps && typeof tags.gps.Latitude === 'number' && typeof tags.gps.Longitude === 'number') {
+            lat = tags.gps.Latitude;
+            lng = tags.gps.Longitude;
+          }
+          if (!dateStr && tags && tags.exif) {
+            const dt = tags.exif.DateTimeOriginal || tags.exif.CreateDate;
+            if (dt && dt.description) {
+              const parsed = new Date(dt.description.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3'));
+              if (!isNaN(parsed)) {
+                dateStr = parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
               }
             }
           }
-          return out;
-        };
-
-        const ifd0 = readIfd(firstIfd);
-        if (ifd0.gpsPtr) {
-          const gps = readIfd(ifd0.gpsPtr);
-          if (typeof gps[2] === 'number' && typeof gps[4] === 'number' && !isNaN(gps[2]) && !isNaN(gps[4])) {
-            const lat = gps[1] === 'S' ? -Math.abs(gps[2]) : gps[2];
-            const lng = gps[3] === 'W' ? -Math.abs(gps[4]) : gps[4];
-            if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && (lat !== 0 || lng !== 0)) {
-              return { lat, lng };
-            }
-          }
-        }
+        } catch (_) {}
       }
-      return null;
+
+      if (!dateStr && file.lastModified) {
+        dateStr = new Date(file.lastModified).toLocaleDateString('en-GB', {
+          day: 'numeric', month: 'short', year: 'numeric'
+        });
+      }
+
+      if (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
+        return { lat, lng, dateStr };
+      }
+      return { lat: null, lng: null, dateStr };
     }
 
     // 5. READ METADATA WHEN PHOTO IS SELECTED
@@ -335,43 +364,14 @@
       statusMsg.textContent = `Reading ${file.name}...`;
 
       try {
-        // Method 1: ExifReader (handles iPhone HEIC iloc boxes, Adaptive HDR, JPEG EXIF, XMP)
-        if (window.ExifReader) {
-          const tags = await window.ExifReader.load(file, { expanded: true }).catch(() => null);
-          if (tags) {
-            if (tags.gps && typeof tags.gps.Latitude === 'number' && typeof tags.gps.Longitude === 'number' && !isNaN(tags.gps.Latitude)) {
-              detectedCoords = { lat: tags.gps.Latitude, lng: tags.gps.Longitude };
-            }
+        const meta = await extractForAyaMetadata(file);
+        detectedDate = meta.dateStr;
 
-            const dateTag = tags.exif && (tags.exif.DateTimeOriginal || tags.exif.DateTimeDigitized || tags.exif.DateTime);
-            if (dateTag && dateTag.description) {
-              const iso = dateTag.description.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
-              const parsedDate = new Date(iso);
-              if (!isNaN(parsedDate)) {
-                detectedDate = parsedDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-              }
-            }
-          }
-        }
-
-        // Method 2: Raw TIFF header scan anywhere in file buffer
-        if (!detectedCoords) {
-          const buffer = await file.arrayBuffer();
-          const rawGps = scanRawTiffGps(buffer);
-          if (rawGps) detectedCoords = rawGps;
-        }
-
-        // Fallback date from file timestamp
-        if (!detectedDate && file.lastModified) {
-          detectedDate = new Date(file.lastModified).toLocaleDateString('en-GB', {
-            day: 'numeric', month: 'short', year: 'numeric'
-          });
-        }
-
-        if (detectedCoords) {
-          statusMsg.textContent = `GPS found! (${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lng.toFixed(5)})`;
+        if (meta.lat !== null && meta.lng !== null) {
+          detectedCoords = { lat: meta.lat, lng: meta.lng };
+          statusMsg.textContent = `GPS found! (${meta.lat.toFixed(5)}, ${meta.lng.toFixed(5)})`;
         } else {
-          statusMsg.textContent = 'No GPS found in this file. Click "Upload to Map" then tap the map to place it.';
+          statusMsg.textContent = 'iOS stripped GPS from Photo Library picker. Tap "Upload to Map" to place the pin manually, or pick the original from Files.';
         }
       } catch (err) {
         statusMsg.textContent = 'Metadata error: ' + err.message;
