@@ -255,74 +255,91 @@
       marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
     }
 
-    // 4. BUILT-IN BINARY EXIF GPS FALLBACK PARSER (No external library dependency)
-    function extractExifGpsBinary(buffer) {
+    // 4. BUILT-IN BINARY EXIF + XMP GPS FALLBACK PARSER
+    function extractExifAndXmpGps(buffer) {
       const view = new DataView(buffer);
-      if (view.byteLength < 12 || view.getUint16(0, false) !== 0xFFD8) return null;
 
-      let offset = 2;
-      while (offset + 4 < view.byteLength) {
-        const marker = view.getUint16(offset, false);
-        offset += 2;
-        if (marker === 0xFFE1) { // APP1 EXIF marker
-          const length = view.getUint16(offset, false);
-          if (view.getUint32(offset + 2, false) === 0x45786966 && view.getUint16(offset + 6, false) === 0x0000) {
-            const tiffStart = offset + 8;
-            const little = view.getUint16(tiffStart, false) === 0x4949;
-            const firstIfdOffset = view.getUint32(tiffStart + 4, little);
+      // A. Binary JPEG APP1 EXIF Scanner (scans all APP1 segments, not just the first)
+      if (view.byteLength >= 12 && view.getUint16(0, false) === 0xFFD8) {
+        let offset = 2;
+        while (offset + 4 < view.byteLength) {
+          const marker = view.getUint16(offset, false);
+          offset += 2;
+          if (marker === 0xFFE1) {
+            const length = view.getUint16(offset, false);
+            if (offset + 8 < view.byteLength && view.getUint32(offset + 2, false) === 0x45786966 && view.getUint16(offset + 6, false) === 0x0000) {
+              const tiffStart = offset + 8;
+              const little = view.getUint16(tiffStart, false) === 0x4949;
+              const firstIfdOffset = view.getUint32(tiffStart + 4, little);
 
-            const readIfd = (ifdOffset) => {
-              const tags = {};
-              const dirStart = tiffStart + ifdOffset;
-              if (dirStart + 2 > view.byteLength) return tags;
-              const entries = view.getUint16(dirStart, little);
-              for (let i = 0; i < entries; i++) {
-                const entry = dirStart + 2 + i * 12;
-                if (entry + 12 > view.byteLength) break;
-                const tag = view.getUint16(entry, little);
-                const type = view.getUint16(entry + 2, little);
-                const count = view.getUint32(entry + 4, little);
-                const valOffset = entry + 8;
+              const readIfd = (ifdOffset) => {
+                const tags = {};
+                const dirStart = tiffStart + ifdOffset;
+                if (dirStart + 2 > view.byteLength) return tags;
+                const entries = view.getUint16(dirStart, little);
+                for (let i = 0; i < entries; i++) {
+                  const entry = dirStart + 2 + i * 12;
+                  if (entry + 12 > view.byteLength) break;
+                  const tag = view.getUint16(entry, little);
+                  const type = view.getUint16(entry + 2, little);
+                  const count = view.getUint32(entry + 4, little);
+                  const valOffset = entry + 8;
 
-                if (tag === 0x8825) { // GPSInfoIFDPointer
-                  tags.gpsPointer = view.getUint32(valOffset, little);
-                } else if ((tag === 1 || tag === 3) && type === 2) { // N/S or E/W ASCII
-                  tags[tag] = String.fromCharCode(view.getUint8(valOffset));
-                } else if ((tag === 2 || tag === 4) && type === 5 && count === 3) { // Lat/Lng 3 Rationals
-                  const rOff = tiffStart + view.getUint32(valOffset, little);
-                  if (rOff + 24 <= view.byteLength) {
-                    const d = view.getUint32(rOff, little) / view.getUint32(rOff + 4, little);
-                    const m = view.getUint32(rOff + 8, little) / view.getUint32(rOff + 12, little);
-                    const s = view.getUint32(rOff + 16, little) / view.getUint32(rOff + 20, little);
-                    tags[tag] = d + m / 60 + s / 3600;
+                  if (tag === 0x8825) {
+                    tags.gpsPointer = view.getUint32(valOffset, little);
+                  } else if ((tag === 1 || tag === 3) && type === 2) {
+                    tags[tag] = String.fromCharCode(view.getUint8(valOffset));
+                  } else if ((tag === 2 || tag === 4) && type === 5 && count === 3) {
+                    const rOff = tiffStart + view.getUint32(valOffset, little);
+                    if (rOff + 24 <= view.byteLength) {
+                      const d = view.getUint32(rOff, little) / view.getUint32(rOff + 4, little);
+                      const m = view.getUint32(rOff + 8, little) / view.getUint32(rOff + 12, little);
+                      const s = view.getUint32(rOff + 16, little) / view.getUint32(rOff + 20, little);
+                      tags[tag] = d + m / 60 + s / 3600;
+                    }
                   }
                 }
-              }
-              return tags;
-            };
+                return tags;
+              };
 
-            const ifd0 = readIfd(firstIfdOffset);
-            if (ifd0.gpsPointer) {
-              const gps = readIfd(ifd0.gpsPointer);
-              if (typeof gps[2] === 'number' && typeof gps[4] === 'number') {
-                const lat = gps[1] === 'S' ? -gps[2] : gps[2];
-                const lng = gps[3] === 'W' ? -gps[4] : gps[4];
-                if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+              const ifd0 = readIfd(firstIfdOffset);
+              if (ifd0.gpsPointer) {
+                const gps = readIfd(ifd0.gpsPointer);
+                if (typeof gps[2] === 'number' && typeof gps[4] === 'number') {
+                  const lat = gps[1] === 'S' ? -gps[2] : gps[2];
+                  const lng = gps[3] === 'W' ? -gps[4] : gps[4];
+                  if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+                }
               }
             }
+            offset += length;
+          } else if ((marker & 0xFF00) === 0xFF00) {
+            if (marker === 0xFFDA || marker === 0xFFD9) break;
+            offset += view.getUint16(offset, false);
+          } else {
+            break;
           }
-          offset += length;
-        } else if ((marker & 0xFF00) === 0xFF00) {
-          if (marker === 0xFFDA || marker === 0xFFD9) break;
-          offset += view.getUint16(offset, false);
-        } else {
-          break;
         }
       }
+
+      // B. XMP XML Metadata Scanner (for phones/editors that store GPS in XMP packets)
+      try {
+        const scanLen = Math.min(buffer.byteLength, 250000);
+        const text = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, scanLen));
+        const latMatch = text.match(/GPSLatitude[=>"\s]+([0-9.-]+)[,\s]+([0-9.-]+)([NS])?/i);
+        const lngMatch = text.match(/GPSLongitude[=>"\s]+([0-9.-]+)[,\s]+([0-9.-]+)([EW])?/i);
+        if (latMatch && lngMatch) {
+          let lat = parseFloat(latMatch[1]) + parseFloat(latMatch[2]) / 60;
+          let lng = parseFloat(lngMatch[1]) + parseFloat(lngMatch[2]) / 60;
+          if (latMatch[3] && latMatch[3].toUpperCase() === 'S') lat = -Math.abs(lat);
+          if (lngMatch[3] && lngMatch[3].toUpperCase() === 'W') lng = -Math.abs(lng);
+          if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+        }
+      } catch (_) {}
+
       return null;
     }
 
-    // Helper to convert DMS array [deg, min, sec] or number to decimal
     function toDecimal(val, ref) {
       let num = null;
       if (typeof val === 'number') num = val;
@@ -345,21 +362,19 @@
       statusMsg.textContent = 'Reading photo metadata...';
 
       try {
-        const buffer = await file.arrayBuffer();
-
-        // Method A: exifr.gps() directly on ArrayBuffer
+        // Method 1: Pass the File object directly to exifr.gps(file)
         if (window.exifr) {
           try {
-            const gps = await window.exifr.gps(buffer);
+            const gps = await window.exifr.gps(file);
             if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
               detectedCoords = { lat: gps.latitude, lng: gps.longitude };
             }
           } catch (_) {}
 
-          // Method B: exifr.parse() raw tags fallback
+          // Method 2: Full exifr.parse(file) with XMP, TIFF, HEIC enabled
           if (!detectedCoords) {
             try {
-              const parsed = await window.exifr.parse(buffer, true);
+              const parsed = await window.exifr.parse(file, { tiff: true, exif: true, gps: true, xmp: true, reviveValues: true });
               if (parsed) {
                 const lat = toDecimal(parsed.latitude ?? parsed.GPSLatitude, parsed.GPSLatitudeRef);
                 const lng = toDecimal(parsed.longitude ?? parsed.GPSLongitude, parsed.GPSLongitudeRef);
@@ -376,9 +391,10 @@
           }
         }
 
-        // Method C: Built-in binary EXIF parser (works even if exifr CDN is blocked)
+        // Method 3: Built-in binary EXIF + XMP scanner
         if (!detectedCoords) {
-          const binGps = extractExifGpsBinary(buffer);
+          const buffer = await file.arrayBuffer();
+          const binGps = extractExifAndXmpGps(buffer);
           if (binGps) detectedCoords = binGps;
         }
 
@@ -391,7 +407,7 @@
         if (detectedCoords) {
           statusMsg.textContent = `GPS found! (${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lng.toFixed(5)})`;
         } else {
-          statusMsg.textContent = `No GPS tags inside "${file.name}" (${(file.size / 1024).toFixed(0)} KB). Click "Upload" then tap the map to place it.`;
+          statusMsg.textContent = `No GPS tags found in "${file.name}". Click "Upload" then tap the map to place it.`;
         }
       } catch (err) {
         statusMsg.textContent = 'Read error: ' + err.message;
