@@ -208,13 +208,12 @@
 
     const map = L.map('map', { zoomControl: true }).setView([35.7855, -5.8215], 13);
 
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 18,
-      attribution: 'Tiles &copy; Esri'
-    }).addTo(map);
-
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 18
+    // CartoDB Dark Matter supports high street-level zoom (up to level 19)
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
+      maxZoom: 19,
+      maxNativeZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
     }).addTo(map);
 
     // Apple Photos-style Marker Cluster Group
@@ -227,7 +226,6 @@
       iconCreateFunction: function (cluster) {
         const childMarkers = cluster.getAllChildMarkers();
         const count = childMarkers.length;
-        // Grab the thumbnail URL from the first photo in the cluster
         const previewSrc = childMarkers[0]?.options?.photoSrc || '';
 
         return L.divIcon({
@@ -347,7 +345,7 @@
 
         statusText.textContent = `(${pinnedCount} pinned • ${gpsCount} with GPS)`;
         if (bounds.length > 0) {
-          map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15 });
+          map.fitBounds(bounds, { padding: [55, 55], maxZoom: 16 });
         }
       } catch (error) {
         console.error(error);
