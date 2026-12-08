@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Our Map — Tangier</title>
+
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  
+  <style>
+    :root {
+      --bg: #0b0914;
+      --panel: rgba(18, 14, 32, 0.88);
+      --purple: #8b5cf6;
+      --blue: #3b82f6;
+      --red: #ef4444;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body, html { height: 100%; width: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    #map { height: 100vh; width: 100vw; z-index: 1; }
+
+    /* Top Header & Upload Trigger */
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      z-index: 1000;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .badge {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      padding: 10px 16px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
+    }
+
+    .upload-btn {
+      pointer-events: auto;
+      background: linear-gradient(135deg, var(--red), var(--purple), var(--blue));
+      color: white;
+      border: none;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(139, 92, 246, 0.45);
+      transition: transform 0.15s ease;
+    }
+    .upload-btn:hover { transform: scale(1.04); }
+
+    /* Upload Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 4, 15, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.active { display: flex; }
+
+    .modal {
+      background: #130f24;
+      border: 1px solid rgba(139, 92, 246, 0.4);
+      border-radius: 20px;
+      width: 100%;
+      max-width: 400px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+    }
+
+    .modal h2 {
+      font-size: 1.2rem;
+      margin-bottom: 14px;
+      background: linear-gradient(90deg, #f87171, #a78bfa, #60a5fa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: white;
+      font-size: 0.9rem;
+    }
+
+    .status {
+      font-size: 0.82rem;
+      color: #a78bfa;
+      margin-bottom: 12px;
+      min-height: 18px;
+      word-break: break-word;
+    }
+
+    .actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    /* Custom Marker & Popup */
+    .custom-pin {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #ef4444 20%, #8b5cf6 70%, #3b82f6 100%);
+      border: 2px solid white;
+      box-shadow: 0 0 14px #8b5cf6;
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: #130f24;
+      color: white;
+      border: 1px solid rgba(139, 92, 246, 0.4);
+      border-radius: 14px;
+      padding: 4px;
+    }
+    .leaflet-popup-tip { background: #130f24; }
+    .popup-img {
+      width: 220px;
+      max-height: 260px;
+      object-fit: cover;
+      border-radius: 10px;
+      display: block;
+    }
+    .popup-date {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 6px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div class="badge">
+      <span class="dot"></span>
+      <span style="font-weight: 600; font-size: 0.92rem;">Tangier Memories</span>
+      <span id="photo-count" style="color: var(--muted); font-size: 0.82rem;">(0)</span>
+    </div>
+    <button class="upload-btn" id="open-modal">+ Add Photo</button>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Upload Modal -->
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <h2>Add a Memory</h2>
+      
+      <div class="field">
+        <label>Passcode</label>
+        <input type="password" id="passcode" placeholder="Enter your shared code" />
+      </div>
+
+      <div class="field">
+        <label>Select Photo (Original file preserves GPS)</label>
+        <input type="file" id="photo-input" accept="image/*" />
+      </div>
+
+      <div class="status" id="status-msg"></div>
+
+      <div class="actions">
+        <button class="btn-secondary" id="close-modal">Cancel</button>
+        <button class="upload-btn" id="submit-photo">Upload to Map</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Libraries: Leaflet, Supabase, Full exifr Bundle -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
+
+  <script>
+    // 1. CONFIGURATION
+    const SUPABASE_URL = 'https://dbjsvhrnttrqdnmltpcb.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_MSVYU4vuAwEevMwJ2Cqctw_hYe7Ls4X';
+    const SHARED_PASSCODE = '2487';
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // 2. INITIALIZE MAP CENTERED ON TANGIER
+    const map = L.map('map', { zoomControl: false }).setView([35.7595, -5.8340], 13);
+    
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 16,
+      attribution: 'Tiles &copy; Esri'
+    }).addTo(map);
+
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 16
+    }).addTo(map);
+
+    const pinIcon = L.divIcon({ className: 'custom-pin', iconSize: [18, 18], iconAnchor: [9, 9] });
+
+    // State
+    let detectedCoords = null;
+    let detectedDate = null;
+    let awaitingMapClick = false;
+    let pendingFile = null;
+
+    // 3. LOAD EXISTING PHOTOS FROM SUPABASE
+    async function loadMemories() {
+      const { data, error } = await db.from('photos').select('*').order('created_at', { ascending: true });
+      if (error) {
+        console.error(error);
+        return;
+      }
+
+      document.getElementById('photo-count').textContent = `(${data.length})`;
+      data.forEach(photo => addPinToMap(photo));
+    }
+
+    function addPinToMap(photo) {
+      const marker = L.marker([photo.lat, photo.lng], { icon: pinIcon }).addTo(map);
+      const dateLabel = photo.taken_at ? `<div class="popup-date">${photo.taken_at}</div>` : '';
+      marker.bindPopup(`<img src="${photo.image_url}" class="popup-img" loading="lazy" />${dateLabel}`);
+    }
+
+    // 4. BUILT-IN BINARY EXIF GPS FALLBACK PARSER (No external library dependency)
+    function extractExifGpsBinary(buffer) {
+      const view = new DataView(buffer);
+      if (view.byteLength < 12 || view.getUint16(0, false) !== 0xFFD8) return null;
+
+      let offset = 2;
+      while (offset + 4 < view.byteLength) {
+        const marker = view.getUint16(offset, false);
+        offset += 2;
+        if (marker === 0xFFE1) { // APP1 EXIF marker
+          const length = view.getUint16(offset, false);
+          if (view.getUint32(offset + 2, false) === 0x45786966 && view.getUint16(offset + 6, false) === 0x0000) {
+            const tiffStart = offset + 8;
+            const little = view.getUint16(tiffStart, false) === 0x4949;
+            const firstIfdOffset = view.getUint32(tiffStart + 4, little);
+
+            const readIfd = (ifdOffset) => {
+              const tags = {};
+              const dirStart = tiffStart + ifdOffset;
+              if (dirStart + 2 > view.byteLength) return tags;
+              const entries = view.getUint16(dirStart, little);
+              for (let i = 0; i < entries; i++) {
+                const entry = dirStart + 2 + i * 12;
+                if (entry + 12 > view.byteLength) break;
+                const tag = view.getUint16(entry, little);
+                const type = view.getUint16(entry + 2, little);
+                const count = view.getUint32(entry + 4, little);
+                const valOffset = entry + 8;
+
+                if (tag === 0x8825) { // GPSInfoIFDPointer
+                  tags.gpsPointer = view.getUint32(valOffset, little);
+                } else if ((tag === 1 || tag === 3) && type === 2) { // N/S or E/W ASCII
+                  tags[tag] = String.fromCharCode(view.getUint8(valOffset));
+                } else if ((tag === 2 || tag === 4) && type === 5 && count === 3) { // Lat/Lng 3 Rationals
+                  const rOff = tiffStart + view.getUint32(valOffset, little);
+                  if (rOff + 24 <= view.byteLength) {
+                    const d = view.getUint32(rOff, little) / view.getUint32(rOff + 4, little);
+                    const m = view.getUint32(rOff + 8, little) / view.getUint32(rOff + 12, little);
+                    const s = view.getUint32(rOff + 16, little) / view.getUint32(rOff + 20, little);
+                    tags[tag] = d + m / 60 + s / 3600;
+                  }
+                }
+              }
+              return tags;
+            };
+
+            const ifd0 = readIfd(firstIfdOffset);
+            if (ifd0.gpsPointer) {
+              const gps = readIfd(ifd0.gpsPointer);
+              if (typeof gps[2] === 'number' && typeof gps[4] === 'number') {
+                const lat = gps[1] === 'S' ? -gps[2] : gps[2];
+                const lng = gps[3] === 'W' ? -gps[4] : gps[4];
+                if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+              }
+            }
+          }
+          offset += length;
+        } else if ((marker & 0xFF00) === 0xFF00) {
+          if (marker === 0xFFDA || marker === 0xFFD9) break;
+          offset += view.getUint16(offset, false);
+        } else {
+          break;
+        }
+      }
+      return null;
+    }
+
+    // Helper to convert DMS array [deg, min, sec] or number to decimal
+    function toDecimal(val, ref) {
+      let num = null;
+      if (typeof val === 'number') num = val;
+      else if (Array.isArray(val) && val.length >= 3) num = val[0] + val[1] / 60 + val[2] / 3600;
+      if (num === null || isNaN(num)) return null;
+      if (ref === 'S' || ref === 'W') num = -Math.abs(num);
+      return num;
+    }
+
+    // 5. READ METADATA WHEN PHOTO IS SELECTED
+    const photoInput = document.getElementById('photo-input');
+    const statusMsg = document.getElementById('status-msg');
+
+    photoInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      detectedCoords = null;
+      detectedDate = null;
+      statusMsg.textContent = 'Reading photo metadata...';
+
+      try {
+        const buffer = await file.arrayBuffer();
+
+        // Method A: exifr.gps() directly on ArrayBuffer
+        if (window.exifr) {
+          try {
+            const gps = await window.exifr.gps(buffer);
+            if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number' && !isNaN(gps.latitude)) {
+              detectedCoords = { lat: gps.latitude, lng: gps.longitude };
+            }
+          } catch (_) {}
+
+          // Method B: exifr.parse() raw tags fallback
+          if (!detectedCoords) {
+            try {
+              const parsed = await window.exifr.parse(buffer, true);
+              if (parsed) {
+                const lat = toDecimal(parsed.latitude ?? parsed.GPSLatitude, parsed.GPSLatitudeRef);
+                const lng = toDecimal(parsed.longitude ?? parsed.GPSLongitude, parsed.GPSLongitudeRef);
+                if (lat !== null && lng !== null) detectedCoords = { lat, lng };
+
+                const rawDate = parsed.DateTimeOriginal || parsed.CreateDate || parsed.ModifyDate;
+                if (rawDate) {
+                  detectedDate = new Date(rawDate).toLocaleDateString('en-GB', {
+                    day: 'numeric', month: 'short', year: 'numeric'
+                  });
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
+        // Method C: Built-in binary EXIF parser (works even if exifr CDN is blocked)
+        if (!detectedCoords) {
+          const binGps = extractExifGpsBinary(buffer);
+          if (binGps) detectedCoords = binGps;
+        }
+
+        if (!detectedDate && file.lastModified) {
+          detectedDate = new Date(file.lastModified).toLocaleDateString('en-GB', {
+            day: 'numeric', month: 'short', year: 'numeric'
+          });
+        }
+
+        if (detectedCoords) {
+          statusMsg.textContent = `GPS found! (${detectedCoords.lat.toFixed(5)}, ${detectedCoords.lng.toFixed(5)})`;
+        } else {
+          statusMsg.textContent = `No GPS tags inside "${file.name}" (${(file.size / 1024).toFixed(0)} KB). Click "Upload" then tap the map to place it.`;
+        }
+      } catch (err) {
+        statusMsg.textContent = 'Read error: ' + err.message;
+      }
+    });
+
+    // 6. HANDLE UPLOAD
+    document.getElementById('submit-photo').addEventListener('click', async () => {
+      const code = document.getElementById('passcode').value.trim();
+      const file = photoInput.files[0];
+
+      if (code !== SHARED_PASSCODE) {
+        statusMsg.textContent = 'Wrong passcode.';
+        return;
+      }
+      if (!file) {
+        statusMsg.textContent = 'Please select a photo first.';
+        return;
+      }
+
+      // If no GPS in EXIF, let the user tap the location on the map
+      if (!detectedCoords) {
+        pendingFile = file;
+        awaitingMapClick = true;
+        document.getElementById('modal').classList.remove('active');
+        alert('Tap anywhere on the map where this picture was taken!');
+        return;
+      }
+
+      await uploadToSupabase(file, detectedCoords.lat, detectedCoords.lng, detectedDate);
+    });
+
+    // Handle manual map tap fallback
+    map.on('click', async (e) => {
+      if (!awaitingMapClick || !pendingFile) return;
+      awaitingMapClick = false;
+      const fileToUpload = pendingFile;
+      pendingFile = null;
+      await uploadToSupabase(fileToUpload, e.latlng.lat, e.latlng.lng, detectedDate);
+    });
+
+    async function uploadToSupabase(file, lat, lng, takenAt) {
+      document.getElementById('modal').classList.add('active');
+      statusMsg.textContent = 'Uploading photo...';
+
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+
+      // Upload image to Storage bucket
+      const { error: uploadError } = await db.storage.from('memories').upload(fileName, file);
+      if (uploadError) {
+        statusMsg.textContent = 'Upload failed: ' + uploadError.message;
+        return;
+      }
+
+      // Get public URL
+      const { data: urlData } = db.storage.from('memories').getPublicUrl(fileName);
+
+      // Save record in Database
+      const newRecord = {
+        image_url: urlData.publicUrl,
+        lat: lat,
+        lng: lng,
+        taken_at: takenAt || new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      };
+
+      const { error: dbError } = await db.from('photos').insert([newRecord]);
+      if (dbError) {
+        statusMsg.textContent = 'Database error: ' + dbError.message;
+        return;
+      }
+
+      addPinToMap(newRecord);
+      map.flyTo([lat, lng], 15);
+      document.getElementById('modal').classList.remove('active');
+      photoInput.value = '';
+      statusMsg.textContent = '';
+      loadMemories();
+    }
+
+    // Modal controls
+    document.getElementById('open-modal').addEventListener('click', () => {
+      document.getElementById('modal').classList.add('active');
+    });
+    document.getElementById('close-modal').addEventListener('click', () => {
+      document.getElementById('modal').classList.remove('active');
+    });
+
+    loadMemories();
+  </script>
+</body>
+</html>
