@@ -63,7 +63,8 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .dot {
@@ -345,6 +346,9 @@
     </div>
 
     <div class="controls-bar">
+      <button id="filterLocatedBtn" type="button" class="hud-btn" onclick="toggleLocatedFilter()">
+        👁️ Located Only
+      </button>
       <button id="toggleEditBtn" type="button" class="hud-btn" onclick="toggleEditMode()">
         📍 Edit Locations
       </button>
@@ -383,6 +387,7 @@
     }).addTo(map);
 
     let isEditMode = false;
+    let showLocatedOnly = false;
     let savedLocationsMap = {};
     let toastTimeoutId = null;
     const allMarkers = [];
@@ -427,6 +432,39 @@
       toastTimeoutId = setTimeout(() => {
         toast.classList.remove('visible');
       }, 7000);
+    }
+
+    function applyLocationFilter() {
+      markerClusterGroup.clearLayers();
+
+      let visibleCount = 0;
+      let locatedCount = 0;
+
+      allMarkers.forEach(({ marker, getSourceType }) => {
+        const isLocated = getSourceType() !== 'fallback';
+        if (isLocated) locatedCount++;
+        if (!showLocatedOnly || isLocated) {
+          markerClusterGroup.addLayer(marker);
+          visibleCount++;
+        }
+      });
+
+      const btn = document.getElementById('filterLocatedBtn');
+      if (btn) {
+        btn.classList.toggle('active', showLocatedOnly);
+        btn.textContent = showLocatedOnly ? '👁️ Show All' : '👁️ Located Only';
+      }
+
+      if (allMarkers.length > 0) {
+        statusText.textContent = showLocatedOnly
+          ? `(${visibleCount} located shown)`
+          : `(${allMarkers.length} pinned • ${locatedCount} located)`;
+      }
+    }
+
+    function toggleLocatedFilter() {
+      showLocatedOnly = !showLocatedOnly;
+      applyLocationFilter();
     }
 
     function loadLocalOverrides() {
@@ -738,10 +776,15 @@
             marker.setIcon(createSinglePhotoIcon(displaySrc, true));
             document.getElementById('saveGitHubBtn').style.display = 'inline-block';
             markerClusterGroup.refreshClusters();
+            applyLocationFilter();
           });
 
           markerClusterGroup.addLayer(marker);
-          allMarkers.push({ fileName: file.name, marker });
+          allMarkers.push({
+            fileName: file.name,
+            marker,
+            getSourceType: () => sourceType
+          });
           bounds.push([lat, lng]);
           pinnedCount++;
         }
