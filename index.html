@@ -1402,7 +1402,7 @@
         const track = state.track_window?.current_track;
         if (track) {
           currentTrackId = track.id || null;
-          currentArtistName = (track.artists || []).map(a => a.name).join(' ');
+          currentArtistName = track.artists?.[0]?.name || '';
           currentArtistId = track.artists?.[0]?.uri ? track.artists[0].uri.split(':').pop() : null;
           rememberTrackId(currentTrackId);
           document.getElementById('spTitle').textContent = track.name || 'Unknown';
@@ -1504,63 +1504,81 @@
 
       setSpotifyStatus('Finding a similar song...');
 
-      try {
-        // 1. Get the current artist's genres so we match the vibe
-        let searchTerm = '';
-        if (currentArtistId) {
-          const artistRes = await fetch(`https://api.spotify.com/v1/artists/${encodeURIComponent(currentArtistId)}`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+      const queries = [];
+
+      // 1. Try current primary artist's genre if available
+      if (currentArtistId) {
+        try {
+          const artistRes = await fetch(
+            `https://api.spotify.com/v1/artists/${encodeURIComponent(currentArtistId)}`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
           if (artistRes.ok) {
             const artistData = await artistRes.json();
             if (Array.isArray(artistData.genres) && artistData.genres.length > 0) {
-              searchTerm = artistData.genres[0];
+              queries.push(artistData.genres[0]);
             }
           }
+        } catch (e) {
+          console.warn('Artist genre lookup skipped:', e);
         }
+      }
 
-        // Fallback search term if the artist has no genre tags
-        if (!searchTerm) {
-          searchTerm = currentArtistName ? `${currentArtistName} mix` : 'chill indie';
-        }
+      // 2. Fallback to the current primary artist name or song title word
+      if (currentArtistName) queries.push(currentArtistName);
+      const currentTitle = document.getElementById('spTitle')?.textContent?.trim() || '';
+      if (currentTitle && currentTitle !== 'Ready to play') {
+        queries.push(currentTitle.split(' ')[0]);
+      }
 
-        // 2. Search for tracks using the genre/vibe, filtering OUT the current artist
-        const res = await fetch(
-          `https://api.spotify.com/v1/search?q=${encodeURIComponent(searchTerm)}&type=track&limit=25`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
+      // 3. Guaranteed broad fallbacks
+      queries.push('hip hop', 'indie', 'rock', 'alternative');
 
-        if (res.ok) {
+      const curArtistLower = (currentArtistName || '').toLowerCase().trim();
+
+      for (const rawQuery of queries) {
+        const cleanQuery = (rawQuery || '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (!cleanQuery) continue;
+
+        try {
+          const res = await fetch(
+            `https://api.spotify.com/v1/search?q=${encodeURIComponent(cleanQuery)}&type=track&limit=25`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+
+          if (!res.ok) {
+            setSpotifyStatus(`Search error (${res.status})`);
+            continue;
+          }
+
           const data = await res.json();
-          const items = data.tracks?.items || [];
+          const items = (data.tracks?.items || []).filter(t => t && t.uri && t.id);
 
-          const differentArtistTracks = items.filter(t => {
-            if (!t || !t.uri || t.id === currentTrackId || recentTrackIds.includes(t.id)) return false;
-            const artistNames = (t.artists || []).map(a => a.name.toLowerCase());
-            return !artistNames.includes(currentArtistName.toLowerCase());
+          // Prefer tracks by a DIFFERENT artist that haven't been played recently
+          let pool = items.filter(t => {
+            if (t.id === currentTrackId || recentTrackIds.includes(t.id)) return false;
+            const artists = (t.artists || []).map(a => a.name.toLowerCase());
+            return !curArtistLower || !artists.some(a => curArtistLower.includes(a) || a.includes(curArtistLower));
           });
 
-          const pool = differentArtistTracks.length > 0
-            ? differentArtistTracks
-            : items.filter(t => t && t.uri && t.id !== currentTrackId);
+          if (pool.length === 0) {
+            pool = items.filter(t => t.id !== currentTrackId && !recentTrackIds.includes(t.id));
+          }
 
           if (pool.length > 0) {
             const pick = pool[Math.floor(Math.random() * pool.length)];
             rememberTrackId(pick.id);
             await playSpotifyTrack(pick.uri);
             const artistLabel = (pick.artists || []).map(a => a.name).join(', ');
-            setSpotifyStatus(`Recommended: ${pick.name} — ${artistLabel}`);
+            setSpotifyStatus(`Next: ${pick.name} — ${artistLabel}`);
             return;
           }
+        } catch (e) {
+          console.warn(`Search failed for "${cleanQuery}":`, e);
         }
-      } catch (e) {
-        console.warn('Genre-based recommendation failed:', e);
       }
 
-      if (spotifyPlayer) {
-        spotifyPlayer.nextTrack();
-        setSpotifyStatus('Skipped');
-      }
+      setSpotifyStatus('No matching song found');
     }
 
     function spotifyTogglePlay() {
