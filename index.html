@@ -14,6 +14,7 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+  <script src="https://sdk.scdn.co/spotify-player.js"></script>
 
   <style>
     :root {
@@ -24,6 +25,7 @@
       --red: #ef4444;
       --amber: #f59e0b;
       --emerald: #10b981;
+      --spotify: #1db954;
       --text: #f3f4f6;
       --muted: #9ca3af;
     }
@@ -158,6 +160,178 @@
       font-weight: 700;
       color: #6ee7b7;
       margin-bottom: 2px;
+    }
+
+    /* Floating Spotify Mini Player */
+    .spotify-widget {
+      position: fixed;
+      bottom: 18px;
+      left: 18px;
+      z-index: 1050;
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 18px;
+      padding: 10px 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+      width: 300px;
+      max-width: calc(100vw - 36px);
+      color: var(--text);
+    }
+    .spotify-connect-btn {
+      width: 100%;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: none;
+      background: var(--spotify);
+      color: #0b0914;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .spotify-connect-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+    .sp-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .sp-art {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+    .sp-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .sp-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sp-artist {
+      font-size: 0.72rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sp-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .sp-icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-size: 0.78rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sp-icon-btn:hover {
+      background: rgba(139, 92, 246, 0.35);
+    }
+    .sp-icon-btn.play {
+      background: var(--spotify);
+      color: #0b0914;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .sp-search-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 9px;
+    }
+    .sp-search-input {
+      flex: 1;
+      min-width: 0;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 6px 12px;
+      color: var(--text);
+      font-size: 0.76rem;
+      outline: none;
+    }
+    .sp-search-input:focus {
+      border-color: var(--purple);
+    }
+    .sp-search-btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(139, 92, 246, 0.35);
+      color: var(--text);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sp-results {
+      margin-top: 8px;
+      max-height: 175px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .sp-result-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 6px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      cursor: pointer;
+      border: none;
+      width: 100%;
+      text-align: left;
+      color: var(--text);
+    }
+    .sp-result-item:hover {
+      background: rgba(139, 92, 246, 0.28);
+    }
+    .sp-result-item img {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .sp-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 7px;
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+    .sp-logout-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 0.68rem;
+      cursor: pointer;
+      text-decoration: underline;
     }
 
     /* Apple Photos-style Single Photo Pin */
@@ -367,9 +541,48 @@
     <span>✨ <strong>Edit Mode:</strong> Zoom in to separate clusters, then drag any photo pin to its exact spot on the map.</span>
   </div>
 
+  <!-- Floating Spotify Player -->
+  <div id="spotifyWidget" class="spotify-widget">
+    <div id="spLoggedOut">
+      <button type="button" class="spotify-connect-btn" onclick="startSpotifyLogin()">
+        ♫ Connect Spotify
+      </button>
+    </div>
+
+    <div id="spLoggedIn" style="display: none;">
+      <div class="sp-header">
+        <img id="spArt" class="sp-art" src="" alt="" />
+        <div class="sp-info">
+          <div id="spTitle" class="sp-title">Ready to play</div>
+          <div id="spArtist" class="sp-artist">Search any song below</div>
+        </div>
+        <div class="sp-controls">
+          <button type="button" class="sp-icon-btn" title="Previous" onclick="spotifyPrev()">⏮</button>
+          <button id="spPlayBtn" type="button" class="sp-icon-btn play" title="Play / Pause" onclick="spotifyTogglePlay()">▶</button>
+          <button type="button" class="sp-icon-btn" title="Next" onclick="spotifyNext()">⏭</button>
+        </div>
+      </div>
+
+      <div class="sp-search-row">
+        <input id="spSearchInput" class="sp-search-input" type="text" placeholder="Search a song or artist..." onkeydown="if (event.key === 'Enter') searchSpotifyTracks();" />
+        <button type="button" class="sp-search-btn" onclick="searchSpotifyTracks()">Search</button>
+      </div>
+
+      <div id="spResults" class="sp-results" style="display: none;"></div>
+
+      <div class="sp-footer">
+        <span id="spStatus">Connecting player...</span>
+        <button type="button" class="sp-logout-btn" onclick="disconnectSpotify()">Disconnect</button>
+      </div>
+    </div>
+  </div>
+
   <div id="map"></div>
 
   <script>
+    /* ============================
+       MAP & PHOTO GALLERY LOGIC
+    ============================ */
     const GITHUB_USERNAME = 'sidologia';
     const GITHUB_REPO = 'our-map';
     const PHOTOS_FOLDER = 'photos';
@@ -523,7 +736,7 @@
           ${dateStr ? `<div><strong>${dateStr}</strong></div>` : ''}
           <div>${tagLabel}</div>
           <div style="font-size: 0.7rem; opacity: 0.75;">${coordsText}</div>
-          <button type="button" class="popup-move-btn" onclick="enableEditForPin('${fileName.replace(/'/g, "\'")}')">
+          <button type="button" class="popup-move-btn" onclick="enableEditForPin('${fileName.replace(/'/g, "\\'")}')">
             Move this pin on map
           </button>
         </div>
@@ -668,7 +881,6 @@
     async function resolveDisplaySrc(rawUrl, fileName) {
       if (!/\.hei[cf]$/i.test(fileName)) return rawUrl;
 
-      // Safari (iPhone/Mac) supports HEIC/HEIF natively in <img> tags
       const isSafari = /^((?!chrome|chromium|crios|android|edg).)*safari/i.test(navigator.userAgent);
       if (isSafari) return rawUrl;
 
@@ -676,8 +888,6 @@
         const res = await fetch(rawUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const arrayBuffer = await res.arrayBuffer();
-
-        // Ensure the blob has the proper HEIC MIME type (GitHub Pages may serve octet-stream)
         const heicBlob = new Blob([arrayBuffer], { type: 'image/heic' });
 
         if (window.heic2any) {
@@ -803,7 +1013,295 @@
     }
 
     loadPhotosFromGitHub();
+
+    /* ============================
+       SPOTIFY PKCE & MINI PLAYER
+    ============================ */
+    const SPOTIFY_CLIENT_ID = 'f9540bac01514bda804c74e1c5a70a43';
+    const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname;
+    const SPOTIFY_SCOPES = [
+      'streaming',
+      'user-read-email',
+      'user-read-private',
+      'user-modify-playback-state',
+      'user-read-playback-state'
+    ].join(' ');
+
+    const SP_STORAGE = {
+      verifier: 'sp_pkce_verifier',
+      access: 'sp_access_token',
+      refresh: 'sp_refresh_token',
+      expires: 'sp_token_expires_at'
+    };
+
+    let spotifyPlayer = null;
+    let spotifyDeviceId = null;
+    let spotifySdkReady = false;
+    let spotifyPlaying = false;
+
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      spotifySdkReady = true;
+      const token = localStorage.getItem(SP_STORAGE.access);
+      if (token) initSpotifyPlayer();
+    };
+
+    function generateRandomString(len) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+      const bytes = crypto.getRandomValues(new Uint8Array(len));
+      return Array.from(bytes, b => chars[b % chars.length]).join('');
+    }
+
+    async function sha256Base64Url(input) {
+      const data = new TextEncoder().encode(input);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return btoa(String.fromCharCode(...new Uint8Array(digest)))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    }
+
+    async function startSpotifyLogin() {
+      const verifier = generateRandomString(64);
+      const challenge = await sha256Base64Url(verifier);
+      localStorage.setItem(SP_STORAGE.verifier, verifier);
+
+      const params = new URLSearchParams({
+        response_type: 'code',
+        client_id: SPOTIFY_CLIENT_ID,
+        scope: SPOTIFY_SCOPES,
+        code_challenge_method: 'S256',
+        code_challenge: challenge,
+        redirect_uri: SPOTIFY_REDIRECT_URI
+      });
+
+      window.location.href = `https://accounts.spotify.com/authorize?${params.toString()}`;
+    }
+
+    async function exchangeCodeForTokens(code) {
+      const verifier = localStorage.getItem(SP_STORAGE.verifier);
+      if (!verifier) return false;
+
+      const res = await fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: SPOTIFY_CLIENT_ID,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: SPOTIFY_REDIRECT_URI,
+          code_verifier: verifier
+        })
+      });
+
+      if (!res.ok) return false;
+      const data = await res.json();
+      storeSpotifyTokens(data);
+      localStorage.removeItem(SP_STORAGE.verifier);
+      return true;
+    }
+
+    function storeSpotifyTokens(data) {
+      if (data.access_token) localStorage.setItem(SP_STORAGE.access, data.access_token);
+      if (data.refresh_token) localStorage.setItem(SP_STORAGE.refresh, data.refresh_token);
+      if (data.expires_in) {
+        const expiresAt = Date.now() + (data.expires_in - 60) * 1000;
+        localStorage.setItem(SP_STORAGE.expires, String(expiresAt));
+      }
+    }
+
+    async function getValidSpotifyToken() {
+      const access = localStorage.getItem(SP_STORAGE.access);
+      const refresh = localStorage.getItem(SP_STORAGE.refresh);
+      const expiresAt = Number(localStorage.getItem(SP_STORAGE.expires) || '0');
+
+      if (access && Date.now() < expiresAt) return access;
+      if (!refresh) return null;
+
+      try {
+        const res = await fetch('https://accounts.spotify.com/api/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: SPOTIFY_CLIENT_ID,
+            grant_type: 'refresh_token',
+            refresh_token: refresh
+          })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        storeSpotifyTokens(data);
+        return data.access_token;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function disconnectSpotify() {
+      if (spotifyPlayer) {
+        try { spotifyPlayer.disconnect(); } catch (e) {}
+        spotifyPlayer = null;
+      }
+      spotifyDeviceId = null;
+      Object.values(SP_STORAGE).forEach(k => localStorage.removeItem(k));
+      document.getElementById('spLoggedOut').style.display = 'block';
+      document.getElementById('spLoggedIn').style.display = 'none';
+      document.getElementById('spResults').style.display = 'none';
+    }
+
+    function setSpotifyStatus(text) {
+      const el = document.getElementById('spStatus');
+      if (el) el.textContent = text;
+    }
+
+    function initSpotifyPlayer() {
+      if (!spotifySdkReady || spotifyPlayer || !window.Spotify) return;
+
+      spotifyPlayer = new window.Spotify.Player({
+        name: 'Our Map — Tangier',
+        getOAuthToken: async cb => {
+          const token = await getValidSpotifyToken();
+          if (token) cb(token);
+        },
+        volume: 0.7
+      });
+
+      spotifyPlayer.addListener('ready', ({ device_id }) => {
+        spotifyDeviceId = device_id;
+        setSpotifyStatus('Player ready');
+      });
+
+      spotifyPlayer.addListener('not_ready', () => {
+        setSpotifyStatus('Player offline');
+      });
+
+      spotifyPlayer.addListener('authentication_error', () => {
+        setSpotifyStatus('Auth expired — reconnect');
+      });
+
+      spotifyPlayer.addListener('account_error', () => {
+        setSpotifyStatus('Spotify Premium required');
+      });
+
+      spotifyPlayer.addListener('player_state_changed', state => {
+        if (!state) return;
+        const track = state.track_window?.current_track;
+        if (track) {
+          document.getElementById('spTitle').textContent = track.name || 'Unknown';
+          document.getElementById('spArtist').textContent = (track.artists || []).map(a => a.name).join(', ');
+          const artUrl = track.album?.images?.[0]?.url;
+          if (artUrl) document.getElementById('spArt').src = artUrl;
+        }
+        spotifyPlaying = !state.paused;
+        document.getElementById('spPlayBtn').textContent = spotifyPlaying ? '❚❚' : '▶';
+      });
+
+      spotifyPlayer.connect();
+    }
+
+    async function searchSpotifyTracks() {
+      const query = document.getElementById('spSearchInput').value.trim();
+      if (!query) return;
+
+      const token = await getValidSpotifyToken();
+      if (!token) {
+        setSpotifyStatus('Please reconnect Spotify');
+        return;
+      }
+
+      setSpotifyStatus('Searching...');
+      const res = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=6`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      if (!res.ok) {
+        setSpotifyStatus('Search failed');
+        return;
+      }
+
+      const data = await res.json();
+      const tracks = data.tracks?.items || [];
+      const resultsEl = document.getElementById('spResults');
+      resultsEl.innerHTML = '';
+
+      if (tracks.length === 0) {
+        setSpotifyStatus('No songs found');
+        resultsEl.style.display = 'none';
+        return;
+      }
+
+      tracks.forEach(track => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sp-result-item';
+        const thumb = track.album?.images?.[2]?.url || track.album?.images?.[0]?.url || '';
+        const artists = (track.artists || []).map(a => a.name).join(', ');
+        btn.innerHTML = `
+          <img src="${thumb}" alt="" />
+          <div style="min-width: 0; flex: 1;">
+            <div class="sp-title">${track.name}</div>
+            <div class="sp-artist">${artists}</div>
+          </div>
+        `;
+        btn.onclick = () => playSpotifyTrack(track.uri);
+        resultsEl.appendChild(btn);
+      });
+
+      resultsEl.style.display = 'flex';
+      setSpotifyStatus(`${tracks.length} results`);
+    }
+
+    async function playSpotifyTrack(trackUri) {
+      const token = await getValidSpotifyToken();
+      if (!token) return;
+
+      const deviceParam = spotifyDeviceId ? `?device_id=${encodeURIComponent(spotifyDeviceId)}` : '';
+      const res = await fetch(`https://api.spotify.com/v1/me/player/play${deviceParam}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ uris: [trackUri] })
+      });
+
+      if (res.ok || res.status === 204) {
+        setSpotifyStatus('Playing');
+        document.getElementById('spResults').style.display = 'none';
+      } else {
+        setSpotifyStatus('Open Spotify or tap Play');
+      }
+    }
+
+    function spotifyTogglePlay() {
+      if (spotifyPlayer) spotifyPlayer.togglePlay();
+    }
+
+    function spotifyNext() {
+      if (spotifyPlayer) spotifyPlayer.nextTrack();
+    }
+
+    function spotifyPrev() {
+      if (spotifyPlayer) spotifyPlayer.previousTrack();
+    }
+
+    async function bootSpotify() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const authCode = urlParams.get('code');
+
+      if (authCode) {
+        await exchangeCodeForTokens(authCode);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
+      const token = await getValidSpotifyToken();
+      if (token) {
+        document.getElementById('spLoggedOut').style.display = 'none';
+        document.getElementById('spLoggedIn').style.display = 'block';
+        initSpotifyPlayer();
+      }
+    }
+
+    bootSpotify();
   </script>
 </body>
 </html>
-```[cite: 5]
