@@ -173,9 +173,9 @@
       -webkit-backdrop-filter: blur(16px);
       border: 1px solid rgba(139, 92, 246, 0.35);
       border-radius: 18px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
-      width: 300px;
+      width: 315px;
       max-width: calc(100vw - 36px);
       color: var(--text);
     }
@@ -205,8 +205,8 @@
       gap: 10px;
     }
     .sp-art {
-      width: 44px;
-      height: 44px;
+      width: 46px;
+      height: 46px;
       border-radius: 10px;
       object-fit: cover;
       background: rgba(255, 255, 255, 0.08);
@@ -230,14 +230,64 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* Progress / Time Slider */
+    .sp-progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .sp-time {
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 30px;
+    }
+    .sp-time.end {
+      text-align: right;
+    }
+    .sp-slider {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+      cursor: pointer;
+    }
+    .sp-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--spotify);
+      border: 2px solid #ffffff;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    .sp-slider::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--spotify);
+      border: 2px solid #ffffff;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+
     .sp-controls {
       display: flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 9px;
     }
     .sp-icon-btn {
-      width: 30px;
-      height: 30px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.08);
@@ -247,15 +297,27 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: background 0.15s ease, transform 0.12s ease;
     }
     .sp-icon-btn:hover {
       background: rgba(139, 92, 246, 0.35);
+      transform: scale(1.06);
+    }
+    .sp-icon-btn.seek-btn {
+      width: auto;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-size: 0.69rem;
+      font-weight: 600;
     }
     .sp-icon-btn.play {
+      width: 36px;
+      height: 36px;
       background: var(--spotify);
       color: #0b0914;
       border-color: transparent;
       font-weight: 700;
+      font-size: 0.85rem;
     }
     .sp-search-row {
       display: flex;
@@ -556,11 +618,22 @@
           <div id="spTitle" class="sp-title">Ready to play</div>
           <div id="spArtist" class="sp-artist">Search any song below</div>
         </div>
-        <div class="sp-controls">
-          <button type="button" class="sp-icon-btn" title="Previous" onclick="spotifyPrev()">⏮</button>
-          <button id="spPlayBtn" type="button" class="sp-icon-btn play" title="Play / Pause" onclick="spotifyTogglePlay()">▶</button>
-          <button type="button" class="sp-icon-btn" title="Next" onclick="spotifyNext()">⏭</button>
-        </div>
+      </div>
+
+      <!-- Time Slider -->
+      <div class="sp-progress-wrap">
+        <span id="spCurrentTime" class="sp-time">0:00</span>
+        <input id="spSeekSlider" class="sp-slider" type="range" min="0" max="100" value="0" oninput="onSpotifySliderInput()" onchange="onSpotifySliderChange()" />
+        <span id="spTotalTime" class="sp-time end">0:00</span>
+      </div>
+
+      <!-- Playback Controls -->
+      <div class="sp-controls">
+        <button type="button" class="sp-icon-btn" title="Previous track" onclick="spotifyPrev()">⏮</button>
+        <button type="button" class="sp-icon-btn seek-btn" title="Rewind 10 seconds" onclick="spotifySeekBy(-10000)">↺ 10s</button>
+        <button id="spPlayBtn" type="button" class="sp-icon-btn play" title="Play / Pause" onclick="spotifyTogglePlay()">▶</button>
+        <button type="button" class="sp-icon-btn seek-btn" title="Skip forward 10 seconds" onclick="spotifySeekBy(10000)">10s ↻</button>
+        <button type="button" class="sp-icon-btn" title="Skip to recommended song" onclick="spotifyNextRecommended()">⏭</button>
       </div>
 
       <div class="sp-search-row">
@@ -1038,12 +1111,82 @@
     let spotifyDeviceId = null;
     let spotifySdkReady = false;
     let spotifyPlaying = false;
+    let currentTrackId = null;
+    let currentPositionMs = 0;
+    let currentDurationMs = 0;
+    let lastStateTimestamp = Date.now();
+    let isSeekingSlider = false;
+    let progressTimerId = null;
+    const recentTrackIds = [];
 
     window.onSpotifyWebPlaybackSDKReady = () => {
       spotifySdkReady = true;
       const token = localStorage.getItem(SP_STORAGE.access);
       if (token) initSpotifyPlayer();
     };
+
+    function formatTimeMs(ms) {
+      const totalSeconds = Math.max(0, Math.floor((ms || 0) / 1000));
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
+    function updateProgressUI(posMs, durMs) {
+      const slider = document.getElementById('spSeekSlider');
+      const curEl = document.getElementById('spCurrentTime');
+      const totEl = document.getElementById('spTotalTime');
+      if (!slider || !curEl || !totEl) return;
+
+      const safeDur = Math.max(0, durMs || 0);
+      const safePos = Math.min(safeDur, Math.max(0, posMs || 0));
+      slider.max = String(safeDur > 0 ? safeDur : 100);
+      if (!isSeekingSlider) {
+        slider.value = String(safeDur > 0 ? safePos : 0);
+      }
+      curEl.textContent = formatTimeMs(safePos);
+      totEl.textContent = formatTimeMs(safeDur);
+    }
+
+    function startProgressTimer() {
+      if (progressTimerId) clearInterval(progressTimerId);
+      progressTimerId = setInterval(() => {
+        if (!spotifyPlaying || isSeekingSlider || currentDurationMs <= 0) return;
+        const elapsed = Date.now() - lastStateTimestamp;
+        const estimated = Math.min(currentDurationMs, currentPositionMs + elapsed);
+        updateProgressUI(estimated, currentDurationMs);
+      }, 500);
+    }
+
+    function onSpotifySliderInput() {
+      isSeekingSlider = true;
+      const slider = document.getElementById('spSeekSlider');
+      const curEl = document.getElementById('spCurrentTime');
+      if (slider && curEl) {
+        curEl.textContent = formatTimeMs(Number(slider.value));
+      }
+    }
+
+    function onSpotifySliderChange() {
+      const slider = document.getElementById('spSeekSlider');
+      if (!slider) return;
+      const targetMs = Number(slider.value);
+      isSeekingSlider = false;
+      currentPositionMs = targetMs;
+      lastStateTimestamp = Date.now();
+      if (spotifyPlayer) spotifyPlayer.seek(targetMs);
+    }
+
+    function spotifySeekBy(deltaMs) {
+      if (!spotifyPlayer || currentDurationMs <= 0) return;
+      const elapsed = spotifyPlaying ? (Date.now() - lastStateTimestamp) : 0;
+      const currentEst = Math.min(currentDurationMs, Math.max(0, currentPositionMs + elapsed));
+      const targetMs = Math.min(currentDurationMs, Math.max(0, currentEst + deltaMs));
+      currentPositionMs = targetMs;
+      lastStateTimestamp = Date.now();
+      updateProgressUI(targetMs, currentDurationMs);
+      spotifyPlayer.seek(targetMs);
+    }
 
     function generateRandomString(len) {
       const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -1137,11 +1280,13 @@
     }
 
     function disconnectSpotify() {
+      if (progressTimerId) clearInterval(progressTimerId);
       if (spotifyPlayer) {
         try { spotifyPlayer.disconnect(); } catch (e) {}
         spotifyPlayer = null;
       }
       spotifyDeviceId = null;
+      currentTrackId = null;
       Object.values(SP_STORAGE).forEach(k => localStorage.removeItem(k));
       document.getElementById('spLoggedOut').style.display = 'block';
       document.getElementById('spLoggedIn').style.display = 'none';
@@ -1151,6 +1296,12 @@
     function setSpotifyStatus(text) {
       const el = document.getElementById('spStatus');
       if (el) el.textContent = text;
+    }
+
+    function rememberTrackId(id) {
+      if (!id || recentTrackIds.includes(id)) return;
+      recentTrackIds.push(id);
+      if (recentTrackIds.length > 15) recentTrackIds.shift();
     }
 
     function initSpotifyPlayer() {
@@ -1168,6 +1319,7 @@
       spotifyPlayer.addListener('ready', ({ device_id }) => {
         spotifyDeviceId = device_id;
         setSpotifyStatus('Player ready');
+        startProgressTimer();
       });
 
       spotifyPlayer.addListener('not_ready', () => {
@@ -1186,12 +1338,18 @@
         if (!state) return;
         const track = state.track_window?.current_track;
         if (track) {
+          currentTrackId = track.id || null;
+          rememberTrackId(currentTrackId);
           document.getElementById('spTitle').textContent = track.name || 'Unknown';
           document.getElementById('spArtist').textContent = (track.artists || []).map(a => a.name).join(', ');
           const artUrl = track.album?.images?.[0]?.url;
           if (artUrl) document.getElementById('spArt').src = artUrl;
         }
         spotifyPlaying = !state.paused;
+        currentPositionMs = state.position || 0;
+        currentDurationMs = state.duration || 0;
+        lastStateTimestamp = Date.now();
+        updateProgressUI(currentPositionMs, currentDurationMs);
         document.getElementById('spPlayBtn').textContent = spotifyPlaying ? '❚❚' : '▶';
       });
 
@@ -1272,12 +1430,41 @@
       }
     }
 
-    function spotifyTogglePlay() {
-      if (spotifyPlayer) spotifyPlayer.togglePlay();
+    async function spotifyNextRecommended() {
+      const token = await getValidSpotifyToken();
+      if (!token || !currentTrackId) {
+        if (spotifyPlayer) spotifyPlayer.nextTrack();
+        return;
+      }
+
+      setSpotifyStatus('Finding recommended song...');
+      try {
+        const res = await fetch(
+          `https://api.spotify.com/v1/recommendations?seed_tracks=${encodeURIComponent(currentTrackId)}&limit=10`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!res.ok) throw new Error('Recommendations unavailable');
+        const data = await res.json();
+        const tracks = (data.tracks || []).filter(t => t && t.uri && !recentTrackIds.includes(t.id));
+        const pick = tracks[0] || (data.tracks || [])[0];
+        if (pick && pick.uri) {
+          rememberTrackId(pick.id);
+          await playSpotifyTrack(pick.uri);
+          setSpotifyStatus(`Recommended: ${pick.name}`);
+          return;
+        }
+      } catch (e) {
+        console.warn('Spotify recommendation fallback:', e);
+      }
+
+      if (spotifyPlayer) {
+        spotifyPlayer.nextTrack();
+        setSpotifyStatus('Skipped');
+      }
     }
 
-    function spotifyNext() {
-      if (spotifyPlayer) spotifyPlayer.nextTrack();
+    function spotifyTogglePlay() {
+      if (spotifyPlayer) spotifyPlayer.togglePlay();
     }
 
     function spotifyPrev() {
