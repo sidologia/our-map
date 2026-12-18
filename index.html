@@ -1506,7 +1506,7 @@
 
       const queries = [];
 
-      // 1. Try current primary artist's genre if available
+      // 1. Try current primary artist's genre if available (legacy apps)
       if (currentArtistId) {
         try {
           const artistRes = await fetch(
@@ -1516,7 +1516,7 @@
           if (artistRes.ok) {
             const artistData = await artistRes.json();
             if (Array.isArray(artistData.genres) && artistData.genres.length > 0) {
-              queries.push(artistData.genres[0]);
+              queries.push({ q: artistData.genres[0], useOffset: true });
             }
           }
         } catch (e) {
@@ -1524,29 +1524,44 @@
         }
       }
 
-      // 2. Fallback to the current primary artist name or song title word
-      if (currentArtistName) queries.push(currentArtistName);
+      // 2. Fallback to a word from the song title or primary artist name
       const currentTitle = document.getElementById('spTitle')?.textContent?.trim() || '';
       if (currentTitle && currentTitle !== 'Ready to play') {
-        queries.push(currentTitle.split(' ')[0]);
+        const titleWord = currentTitle.split(/\s+/)[0];
+        if (titleWord.length >= 3) {
+          queries.push({ q: titleWord, useOffset: false });
+        }
+      }
+      if (currentArtistName) {
+        queries.push({ q: currentArtistName, useOffset: false });
       }
 
-      // 3. Guaranteed broad fallbacks
-      queries.push('hip hop', 'indie', 'rock', 'alternative');
+      // 3. Broad fallbacks (shuffled order + random offset for variety)
+      const broadGenres = ['hip hop', 'indie', 'rock', 'alternative', 'pop', 'rnb'];
+      for (let i = broadGenres.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [broadGenres[i], broadGenres[j]] = [broadGenres[j], broadGenres[i]];
+      }
+      broadGenres.forEach(g => queries.push({ q: g, useOffset: true }));
 
       const curArtistLower = (currentArtistName || '').toLowerCase().trim();
+      let relaxedFallbackPool = [];
 
-      for (const rawQuery of queries) {
-        const cleanQuery = (rawQuery || '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      for (const entry of queries) {
+        const cleanQuery = (entry.q || '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
         if (!cleanQuery) continue;
+
+        const offset = entry.useOffset ? Math.floor(Math.random() * 5) * 10 : 0;
 
         try {
           const res = await fetch(
-            `https://api.spotify.com/v1/search?q=${encodeURIComponent(cleanQuery)}&type=track&limit=25`,
+            `https://api.spotify.com/v1/search?q=${encodeURIComponent(cleanQuery)}&type=track&limit=10&offset=${offset}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
 
           if (!res.ok) {
+            const errBody = await res.text().catch(() => '');
+            console.warn(`Spotify search ${res.status} for "${cleanQuery}":`, errBody);
             setSpotifyStatus(`Search error (${res.status})`);
             continue;
           }
@@ -1555,27 +1570,37 @@
           const items = (data.tracks?.items || []).filter(t => t && t.uri && t.id);
 
           // Prefer tracks by a DIFFERENT artist that haven't been played recently
-          let pool = items.filter(t => {
+          const diffArtistPool = items.filter(t => {
             if (t.id === currentTrackId || recentTrackIds.includes(t.id)) return false;
             const artists = (t.artists || []).map(a => a.name.toLowerCase());
             return !curArtistLower || !artists.some(a => curArtistLower.includes(a) || a.includes(curArtistLower));
           });
 
-          if (pool.length === 0) {
-            pool = items.filter(t => t.id !== currentTrackId && !recentTrackIds.includes(t.id));
-          }
-
-          if (pool.length > 0) {
-            const pick = pool[Math.floor(Math.random() * pool.length)];
+          if (diffArtistPool.length > 0) {
+            const pick = diffArtistPool[Math.floor(Math.random() * diffArtistPool.length)];
             rememberTrackId(pick.id);
             await playSpotifyTrack(pick.uri);
             const artistLabel = (pick.artists || []).map(a => a.name).join(', ');
             setSpotifyStatus(`Next: ${pick.name} — ${artistLabel}`);
             return;
           }
+
+          // Save non-repeated same-artist tracks as a last resort if all queries fail
+          if (relaxedFallbackPool.length === 0) {
+            relaxedFallbackPool = items.filter(t => t.id !== currentTrackId && !recentTrackIds.includes(t.id));
+          }
         } catch (e) {
           console.warn(`Search failed for "${cleanQuery}":`, e);
         }
+      }
+
+      if (relaxedFallbackPool.length > 0) {
+        const pick = relaxedFallbackPool[Math.floor(Math.random() * relaxedFallbackPool.length)];
+        rememberTrackId(pick.id);
+        await playSpotifyTrack(pick.uri);
+        const artistLabel = (pick.artists || []).map(a => a.name).join(', ');
+        setSpotifyStatus(`Next: ${pick.name} — ${artistLabel}`);
+        return;
       }
 
       setSpotifyStatus('No matching song found');
