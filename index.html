@@ -518,12 +518,12 @@
         '⚠️ No GPS (central Tangier)';
 
       return `
-        <img src="${imageSrc}" class="popup-img" loading="lazy" />
+        <img src="${imageSrc}" class="popup-img" />
         <div class="popup-meta">
           ${dateStr ? `<div><strong>${dateStr}</strong></div>` : ''}
           <div>${tagLabel}</div>
           <div style="font-size: 0.7rem; opacity: 0.75;">${coordsText}</div>
-          <button type="button" class="popup-move-btn" onclick="enableEditForPin('${fileName.replace(/'/g, "\\'")}')">
+          <button type="button" class="popup-move-btn" onclick="enableEditForPin('${fileName.replace(/'/g, "\'")}')">
             Move this pin on map
           </button>
         </div>
@@ -645,16 +645,12 @@
       let dateStr = '';
       try {
         const res = await fetch(source);
+        if (!res.ok) return { gps: null, dateStr: '' };
         const buffer = await res.arrayBuffer();
 
         if (window.exifr) {
           gps = await window.exifr.gps(buffer).catch(() => null);
-          const meta = await window.exifr.parse(buffer, {
-            gps: true,
-            heif: true,
-            exif: true,
-            xmp: true
-          }).catch(() => null);
+          const meta = await window.exifr.parse(buffer, true).catch(() => null);
 
           if (meta) {
             if ((!gps || !isFinite(gps.latitude)) && isFinite(meta.latitude) && isFinite(meta.longitude)) {
@@ -664,7 +660,7 @@
           }
         }
       } catch (err) {
-        gps = null;
+        console.warn('EXIF read failed for', source, err);
       }
       return { gps, dateStr };
     }
@@ -672,24 +668,31 @@
     async function resolveDisplaySrc(rawUrl, fileName) {
       if (!/\.hei[cf]$/i.test(fileName)) return rawUrl;
 
-      const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+      // Safari (iPhone/Mac) supports HEIC/HEIF natively in <img> tags
+      const isSafari = /^((?!chrome|chromium|crios|android|edg).)*safari/i.test(navigator.userAgent);
       if (isSafari) return rawUrl;
 
       try {
+        const res = await fetch(rawUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const arrayBuffer = await res.arrayBuffer();
+
+        // Ensure the blob has the proper HEIC MIME type (GitHub Pages may serve octet-stream)
+        const heicBlob = new Blob([arrayBuffer], { type: 'image/heic' });
+
         if (window.heic2any) {
-          const res = await fetch(rawUrl);
-          const blob = await res.blob();
-          const jpegBlob = await window.heic2any({
-            blob,
+          const converted = await window.heic2any({
+            blob: heicBlob,
             toType: 'image/jpeg',
             quality: 0.85
           });
-          const outputBlob = Array.isArray(jpegBlob) ? jpegBlob[0] : jpegBlob;
-          return URL.createObjectURL(outputBlob);
+          const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+          return URL.createObjectURL(jpegBlob);
         }
       } catch (err) {
-        console.warn(`HEIC decode fallback for ${fileName}:`, err);
+        console.warn(`HEIC decode failed for ${fileName}:`, err);
       }
+
       return rawUrl;
     }
 
@@ -803,3 +806,4 @@
   </script>
 </body>
 </html>
+```[cite: 5]
